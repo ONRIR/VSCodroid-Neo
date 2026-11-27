@@ -703,7 +703,7 @@ index 5c79a9b5..210c0a9c 100644
  		return {
  			text,
  			selectionStartOffset,
-@@ -503,8 +740,91 @@ export class NativeEditContext extends AbstractEditContext {
+@@ -503,8 +740,92 @@ export class NativeEditContext extends AbstractEditContext {
  		};
  	}
  
@@ -735,10 +735,11 @@ index 5c79a9b5..210c0a9c 100644
 +	// sends when its lines wrap anew, keeps it where it is: see _caretUnmoved.
 +	private _editContextStartAfter(reason: CursorChangeReason): Position {
 +		if (this._keepEditContextStart || this._deletingByKey) {
-+			// EXPERIMENT (Backspace at the start of a line): the keyboard sees only the caret line, so at column 1 it has no
-+			// text before the caret and stalls. For a Backspace key press, keep the line break above and that line in the buffer.
++			// EXPERIMENT (Backspace held across a line start): with the buffer starting on the caret's own line, the keyboard
++			// has no text before the caret at column 1 and stops repeating Backspace there. Start the buffer one line higher
++			// then, for what the keyboard does itself (a key press or an edit of its own), so there is a line break to delete.
 +			const caret = this._primarySelection;
-+			if (isAndroid && this._deletingByKey && caret.isEmpty() && caret.startColumn === 1 && caret.startLineNumber > 1) {
++			if (isAndroid && caret.isEmpty() && caret.startColumn === 1 && caret.startLineNumber > 1 && this._editContextStart.lineNumber >= caret.startLineNumber) {
 +				return new Position(caret.startLineNumber - 1, 1);
 +			}
 +			return this._editContextStart;
