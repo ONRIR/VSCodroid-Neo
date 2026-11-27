@@ -238,7 +238,12 @@ This file is provided for attribution purposes. For exact license texts, refer t
 Each is unmodified, from Open VSX, and carries its own LICENSE.txt inside its folder in the app.
 
 - clangd (llvm-vs-code-extensions.vscode-clangd 0.6.0), MIT.
-- Code Spell Checker (streetsidesoftware.code-spell-checker 4.10.0), GPL-3.0-or-later. Source: https://github.com/streetsidesoftware/vscode-spell-checker. It is shipped as published, unmodified, as a separate extension, and is not linked into VSCodroid Neo's own code.
 - Material Icon Theme (PKief.material-icon-theme 5.40.0), MIT.
 - Error Lens (usernamehw.errorlens 3.30.0), MIT.
 - CMake Tools (ms-vscode.cmake-tools 1.25.10), MIT.
+
+## Colour themes (all builds)
+
+- Neo Mono Black, Neo Graphite, Neo Clay, Neo Midnight and Neo Paper (onrir.neo-themes), original work for this project, MIT. They only borrow the general mood of other tools and use no logo, name or palette file from any of them.
+- Dracula Official (dracula-theme.theme-dracula 2.25.1), MIT, unmodified, from Open VSX.
+- Tokyo Night (enkia.tokyo-night 1.1.2), MIT, unmodified, from Open VSX.

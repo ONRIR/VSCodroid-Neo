@@ -1,0 +1,165 @@
+{
+ "name": "Neo Clay",
+ "type": "dark",
+ "colors": {
+  "editor.background": "#262421",
+  "editor.foreground": "#ece6dc",
+  "editorLineNumber.foreground": "#948b7c",
+  "editorLineNumber.activeForeground": "#ece6dc",
+  "editorCursor.foreground": "#d97757",
+  "editor.selectionBackground": "#d9775744",
+  "editor.inactiveSelectionBackground": "#d977574488",
+  "editor.lineHighlightBackground": "#201e1c",
+  "editorIndentGuide.background1": "#38342f",
+  "editorWhitespace.foreground": "#38342f",
+  "sideBar.background": "#201e1c",
+  "sideBar.foreground": "#ece6dc",
+  "sideBar.border": "#38342f",
+  "sideBarTitle.foreground": "#ece6dc",
+  "activityBar.background": "#262421",
+  "activityBar.foreground": "#ece6dc",
+  "activityBar.inactiveForeground": "#948b7c",
+  "activityBar.border": "#38342f",
+  "activityBarBadge.background": "#d97757",
+  "activityBarBadge.foreground": "#262421",
+  "titleBar.activeBackground": "#262421",
+  "titleBar.activeForeground": "#ece6dc",
+  "titleBar.border": "#38342f",
+  "tab.activeBackground": "#262421",
+  "tab.inactiveBackground": "#201e1c",
+  "tab.activeForeground": "#ece6dc",
+  "tab.inactiveForeground": "#948b7c",
+  "tab.border": "#38342f",
+  "tab.activeBorderTop": "#d97757",
+  "editorGroupHeader.tabsBackground": "#201e1c",
+  "editorGroup.border": "#38342f",
+  "statusBar.background": "#201e1c",
+  "statusBar.foreground": "#948b7c",
+  "statusBar.border": "#38342f",
+  "statusBar.noFolderBackground": "#201e1c",
+  "panel.background": "#262421",
+  "panel.border": "#38342f",
+  "panelTitle.activeForeground": "#ece6dc",
+  "panelTitle.activeBorder": "#d97757",
+  "terminal.background": "#262421",
+  "terminal.foreground": "#ece6dc",
+  "input.background": "#34312d",
+  "input.border": "#38342f",
+  "input.foreground": "#ece6dc",
+  "focusBorder": "#d97757",
+  "list.activeSelectionBackground": "#34312d",
+  "list.activeSelectionForeground": "#ece6dc",
+  "list.hoverBackground": "#201e1c",
+  "list.inactiveSelectionBackground": "#201e1c",
+  "button.background": "#d97757",
+  "button.foreground": "#262421",
+  "badge.background": "#d97757",
+  "badge.foreground": "#262421",
+  "editorWidget.background": "#201e1c",
+  "editorWidget.border": "#38342f",
+  "menu.background": "#201e1c",
+  "menu.foreground": "#ece6dc",
+  "menu.selectionBackground": "#34312d",
+  "dropdown.background": "#201e1c",
+  "dropdown.border": "#38342f",
+  "scrollbarSlider.background": "#948b7c44",
+  "scrollbarSlider.hoverBackground": "#948b7c66",
+  "editorBracketMatch.border": "#d97757",
+  "textLink.foreground": "#d97757",
+  "breadcrumb.foreground": "#948b7c",
+  "breadcrumb.focusForeground": "#ece6dc",
+  "editorSuggestWidget.background": "#201e1c",
+  "editorSuggestWidget.selectedBackground": "#34312d"
+ },
+ "tokenColors": [
+  {
+   "scope": [
+    "comment",
+    "punctuation.definition.comment"
+   ],
+   "settings": {
+    "foreground": "#948b7c",
+    "fontStyle": "italic"
+   }
+  },
+  {
+   "scope": [
+    "string",
+    "string.quoted"
+   ],
+   "settings": {
+    "foreground": "#b9c98c"
+   }
+  },
+  {
+   "scope": [
+    "keyword",
+    "storage",
+    "storage.type",
+    "keyword.control"
+   ],
+   "settings": {
+    "foreground": "#d97757"
+   }
+  },
+  {
+   "scope": [
+    "constant.numeric",
+    "constant.language",
+    "constant"
+   ],
+   "settings": {
+    "foreground": "#e8b86d"
+   }
+  },
+  {
+   "scope": [
+    "entity.name.function",
+    "support.function",
+    "meta.function-call"
+   ],
+   "settings": {
+    "foreground": "#ece6dc"
+   }
+  },
+  {
+   "scope": [
+    "entity.name.type",
+    "entity.name.class",
+    "support.type",
+    "support.class"
+   ],
+   "settings": {
+    "foreground": "#8fb8c9"
+   }
+  },
+  {
+   "scope": [
+    "variable",
+    "variable.other"
+   ],
+   "settings": {
+    "foreground": "#ece6dc"
+   }
+  },
+  {
+   "scope": [
+    "entity.name.tag",
+    "meta.preprocessor",
+    "keyword.operator"
+   ],
+   "settings": {
+    "foreground": "#d97757"
+   }
+  },
+  {
+   "scope": [
+    "entity.other.attribute-name",
+    "variable.parameter"
+   ],
+   "settings": {
+    "foreground": "#8fb8c9"
+   }
+  }
+ ]
+}

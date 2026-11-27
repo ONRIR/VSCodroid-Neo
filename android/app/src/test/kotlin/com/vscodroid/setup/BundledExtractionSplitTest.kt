@@ -533,8 +533,8 @@ class BundledExtractionSplitTest {
 
     @Test
     fun `a retired id is owed a sweep until one has run`() {
-        assertEquals(listOf("eamodio.gitlens"), retiredIdsToSweep(emptySet()))
-        assertTrue(retiredIdsToSweep(setOf("eamodio.gitlens")).isEmpty())
+        assertEquals(listOf("eamodio.gitlens", "streetsidesoftware.code-spell-checker"), retiredIdsToSweep(emptySet()))
+        assertTrue(retiredIdsToSweep(setOf("eamodio.gitlens", "streetsidesoftware.code-spell-checker")).isEmpty())
     }
 
     @Test

@@ -179,7 +179,8 @@ internal fun MainActivity.injectTouchSelection() {
             }
             // Extends the selection to a point the way a shift-click does. The editor's own pen drag
             // did not follow short drags downwards on a phone; a shift-click always moves the end.
-            function shiftClick(lines, x, y) {
+            function shiftClick(lines, x, y, noShift) {
+                var sh = !noShift;
                 var el = null, stack = document.elementsFromPoint(x, y);
                 for (var i = 0; i < stack.length; i++) {
                     if (lines.contains(stack[i])) { el = stack[i]; break; }
@@ -196,20 +197,25 @@ internal fun MainActivity.injectTouchSelection() {
                     }
                     if (!el) return;
                 }
+                // The handles are drawn over the text. The editor finds the text under a click by hit-testing the
+                // page, so a handle sitting over the aimed point took the click. Take them out of the way for it.
+                var hs = [hStart, hEnd], hd = [];
+                for (var q = 0; q < hs.length; q++) { hd.push(hs[q] ? hs[q].style.display : ''); if (hs[q]) hs[q].style.display = 'none'; }
                 try {
                     var o = { bubbles: true, cancelable: true, clientX: x, clientY: y, screenX: x, screenY: y,
-                              button: 0, buttons: 1, shiftKey: true, pointerType: 'mouse', pointerId: 4243,
+                              button: 0, buttons: 1, shiftKey: sh, pointerType: 'mouse', pointerId: 4243,
                               isPrimary: true, view: window };
                     var down = new PointerEvent('pointerdown', o);
                     down.__pocket = true;
                     el.dispatchEvent(down);
                     var up = new PointerEvent('pointerup', { bubbles: true, cancelable: true, clientX: x, clientY: y,
-                              screenX: x, screenY: y, button: 0, buttons: 0, shiftKey: true, pointerType: 'mouse',
+                              screenX: x, screenY: y, button: 0, buttons: 0, shiftKey: sh, pointerType: 'mouse',
                               pointerId: 4243, isPrimary: true, view: window });
                     up.__pocket = true;
                     window.dispatchEvent(up);
                     el.dispatchEvent(up);
                 } catch (err) {}
+                for (var q2 = 0; q2 < hs.length; q2++) { if (hs[q2]) hs[q2].style.display = hd[q2]; }
             }
             function extend() {
                 if (!sd) return;
@@ -264,7 +270,8 @@ internal fun MainActivity.injectTouchSelection() {
                 else { fx = en.ex - 1; fy = en.eMid; px = en.sx; py = en.sMid; }
                 begin('handle', t.identifier, lines, editor, t.clientX, t.clientY, t.clientX - px, t.clientY - py);
                 // The fixed end becomes the anchor, so either handle can be dragged either way.
-                dispatchOn(lines, '-monaco-gesturetap', fx, fy, 1);
+                // A plain click puts the caret on the fixed end whatever the selection was, so the drag extends from it.
+                shiftClick(lines, fx, fy, true);
             }
             function moveHandle(e) {
                 e.preventDefault();

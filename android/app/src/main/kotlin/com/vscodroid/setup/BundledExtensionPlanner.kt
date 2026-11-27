@@ -43,7 +43,12 @@ internal fun retiredOwnExtensionDirs(present: List<String>, bundled: List<String
  * else will ever remove. `b73f558` stopped the BUNDLE, which is a different
  * thing from clearing what the bundle already installed.
  */
-private val RETIRED_FETCHED_IDS = listOf("eamodio.gitlens")
+private val RETIRED_FETCHED_IDS = listOf(
+    "eamodio.gitlens",
+    // Bundled in build-18 of the C/C++ variant only, then dropped: with no dictionaries it marked every keyword
+    // as an unknown word.
+    "streetsidesoftware.code-spell-checker",
+)
 
 
 /**

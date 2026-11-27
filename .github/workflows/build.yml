@@ -470,6 +470,29 @@ jobs:
         continue-on-error: true
         run: python3 scripts/check-welcome-claims.py
 
+      # Colour themes for every build: our own (extra-extensions/, MIT, original colours) and two MIT themes from
+      # Open VSX pinned by sha256. Theme-only: no code runs from them. A hash mismatch fails the build.
+      - name: Add the colour themes
+        run: |
+          set -euo pipefail
+          cp -a extra-extensions/. android/app/src/main/assets/extensions/
+          for spec in \
+            "dracula-theme/theme-dracula/2.25.1/f4d8c28fc64874b1b959cc90dbd39c84d5d35c9cf203e32b7a758dc9abf5b1cb" \
+            "enkia/tokyo-night/1.1.2/79aaf590d5ad65ef1aac809b0e1981aa72e4992bf6a4e54bf9087e70f8aad264"; do
+            ns=$(echo "$spec" | cut -d/ -f1); nm=$(echo "$spec" | cut -d/ -f2); v=$(echo "$spec" | cut -d/ -f3); want=$(echo "$spec" | cut -d/ -f4)
+            vsix="/tmp/${ns}.${nm}-${v}.vsix"
+            curl -fsSL -o "$vsix" "https://open-vsx.org/api/${ns}/${nm}/${v}/file/${ns}.${nm}-${v}.vsix"
+            have=$(sha256sum "$vsix" | cut -d' ' -f1)
+            echo "$ns.$nm $v want $want have $have"
+            [ "$want" = "$have" ]
+            dest="android/app/src/main/assets/extensions/${ns}.${nm}-${v}"
+            rm -rf "$dest" /tmp/vsix-t; mkdir -p /tmp/vsix-t
+            unzip -q "$vsix" 'extension/*' -d /tmp/vsix-t
+            [ -f /tmp/vsix-t/extension/package.json ]
+            mkdir -p "$dest"; cp -a /tmp/vsix-t/extension/. "$dest/"
+          done
+          ls android/app/src/main/assets/extensions
+
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug
@@ -538,7 +561,6 @@ jobs:
           # unpacks it and lists it in extensions.json by the same code. A hash mismatch fails the build.
           for spec in \
             "llvm-vs-code-extensions/vscode-clangd/0.6.0/32030694fa6c0ef438f4e4219f84677cd32f603c7faa4c71a283efc1f5b51751" \
-            "streetsidesoftware/code-spell-checker/4.10.0/0b587a38c4c78887a782158f727bbdaddfab2deae3ce0d80efbab40d56475638" \
             "PKief/material-icon-theme/5.40.0/55b565f200881abfd807baf9be52fce45fd52fef013ba71b0f8394984ce1ae06" \
             "usernamehw/errorlens/3.30.0/b236000f50998b992289b2d354dcbd4fc99b64c75850eebcbb986f7a210c34f4" \
             "ms-vscode/cmake-tools/1.25.10/047d252153bfb8e21b42f1da2d057e2c9d4d15696abf5f192697211b80edcee0"; do
