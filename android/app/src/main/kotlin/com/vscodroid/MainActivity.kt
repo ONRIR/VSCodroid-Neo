@@ -18,6 +18,7 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.DocumentsContract
+import android.provider.Settings
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -792,6 +793,8 @@ class MainActivity : AppCompatActivity(), BlockingNoticeHost {
         // First, because everything below it assumes an extracted tree. See
         // handOffToSetup for what reaching this activity without one costs.
         if (handOffToSetup()) return
+        requestAllFilesAccessOnce()
+        com.vscodroid.setup.NeoLibInstaller.install(this)
         // One repair from SplashActivity's launch block, and only this one,
         // because it is the one whose absence is fatal rather than degrading.
         // The machine settings name usr/lib/libtermux-exec.so in LD_PRELOAD for
@@ -1071,6 +1074,33 @@ class MainActivity : AppCompatActivity(), BlockingNoticeHost {
         super.onPause()
         // A window that is leaving is not one to answer yes for.
         endTextEditorHold()
+    }
+
+    /**
+     * Opens Android's "All files access" screen for this app, once (ported from the
+     * luisfrsousa fork, MIT). The permission is not a dialog: the user turns it on in
+     * Settings. Asked once only, whatever the answer, because the switch stays under
+     * Settings > Apps > Special access.
+     */
+    private fun requestAllFilesAccessOnce() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return
+        if (android.os.Environment.isExternalStorageManager()) return
+        if (workspacePrefs.getBoolean(ALL_FILES_ACCESS_ASKED, false)) return
+        workspacePrefs.edit { putBoolean(ALL_FILES_ACCESS_ASKED, true) }
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.fromParts("package", packageName, null),
+                )
+            )
+        } catch (e: ActivityNotFoundException) {
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            } catch (e2: ActivityNotFoundException) {
+                Logger.w(tag, "No All files access screen on this device", e2)
+            }
+        }
     }
 
     override fun onResume() {
@@ -3823,6 +3853,7 @@ class MainActivity : AppCompatActivity(), BlockingNoticeHost {
 
         /** The preferences file `PortFinder` and `SplashActivity` already use. */
         private const val WORKSPACE_PREFS = "vscodroid"
+        private const val ALL_FILES_ACCESS_ASKED = "all_files_access_asked"
 
         /** The workspace to reopen when there is no page left to read one from. */
         private const val KEY_LAST_FOLDER = "last_workspace_folder"

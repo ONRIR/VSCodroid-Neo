@@ -16,6 +16,14 @@
     <!-- Notifications: server status in notification shade -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- All files access (ported from the luisfrsousa fork, MIT): lets File > Open Folder
+         work in place on shared storage. Sideload only, not for a Play build. The user
+         turns it on in Settings; MainActivity.requestAllFilesAccessOnce opens that screen
+         on the first launch. -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+
     <!-- largeHeap raises the ART heap CAP for this process and nothing else:
          it does not reserve memory and no Kotlin here reads it. On an API 33
          arm64 device with 4 GB of RAM the cap moves from

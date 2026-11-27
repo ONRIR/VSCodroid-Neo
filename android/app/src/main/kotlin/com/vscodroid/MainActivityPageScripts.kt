@@ -2876,7 +2876,14 @@ internal fun MainActivity.injectTouchTargetCSS() {
                 // .slider for the colour picker, not only the scrollbar. Harmless
                 // there because that strip is already far wider than 12px, but
                 // narrow it and this rule starts deciding its width.
-                '  .slider { min-width: 12px !important; }',
+                // Slim 5px scrollbars (ported from the velumix fork, MIT): they no longer cover code.
+                // This replaces the old 12px minimum width for the slider.
+                '  .monaco-scrollable-element > .scrollbar.vertical { width: 5px !important; }',
+                '  .monaco-scrollable-element > .scrollbar.horizontal { height: 5px !important; }',
+                '  .monaco-scrollable-element > .scrollbar > .slider { width: 5px !important; border-radius: 3px !important; background: rgba(128, 128, 128, 0.35) !important; left: 0 !important; }',
+                '  .monaco-scrollable-element > .scrollbar.horizontal > .slider { height: 5px !important; top: 0 !important; }',
+                '  .monaco-scrollable-element > .scrollbar > .slider:hover,',
+                '  .monaco-scrollable-element > .scrollbar > .slider.active { background: rgba(128, 128, 128, 0.65) !important; }',
                 // The chrome's own text, which no setting of the workbench's reaches.
                 // `editor.fontSize` governs the editor and nothing else; the
                 // workbench styles itself from hundreds of literal pixel

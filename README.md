@@ -209,6 +209,10 @@ flowchart TD
 | **Core (Base APK)**          | Node.js, npm, Python 3, Git, Bash, SSH, tmux, make, ripgrep | Available immediately                                    |
 | **Toolchains (Asset Packs)** | Ruby, Java 25, C/C++, Codex                                 | Select in Language Picker, or on the Toolchains screen for Codex: Play Asset Delivery, or direct download on sideloaded installs |
 
+## C++ libraries (VSCodroid Neo)
+
+Open the terminal and run `python3 ~/.vscodroid/neolib.py list`. `add <name>` downloads a pinned, sha256-checked header-only library (nlohmann-json, fmt, spdlog, cpp-httplib, CLI11, cxxopts, argparse) into `~/libs`, `clone <github-url>` clones any GitHub repository there (not checked), `flags` prints the compiler flags and `init` writes `compile_flags.txt` so clangd finds the headers. Example: `clang++ -std=c++17 main.cpp $(python3 ~/.vscodroid/neolib.py flags) -o main`. Untested on a device.
+
 ## 🔨 Building from Source
 
 ### Prerequisites

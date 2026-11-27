@@ -247,3 +247,12 @@ Each is unmodified, from Open VSX, and carries its own LICENSE.txt inside its fo
 - Neo Mono Black, Neo Graphite, Neo Clay, Neo Midnight and Neo Paper (onrir.neo-themes), original work for this project, MIT. They only borrow the general mood of other tools and use no logo, name or palette file from any of them.
 - Dracula Official (dracula-theme.theme-dracula 2.25.1), MIT, unmodified, from Open VSX.
 - Tokyo Night (enkia.tokyo-night 1.1.2), MIT, unmodified, from Open VSX.
+
+## Ported from other forks of VSCodroid (both MIT)
+
+- "All files access" permission and its first-launch prompt, adapted by hand from the fork by luisfrsousa (https://github.com/luisfrsousa/VSCodroid).
+- Slim 5px scrollbar CSS, adapted by hand from the fork by velumix (https://github.com/velumix/VSCodroid).
+
+## Libraries that neolib can download
+
+`neolib.py` downloads these at the user's request, each pinned to one version and a sha256. They are not part of the APK. Licences: nlohmann/json (MIT), cpp-httplib (MIT), CLI11 (BSD-3-Clause), cxxopts (MIT), argparse by p-ranav (MIT), fmt (MIT), spdlog (MIT).
