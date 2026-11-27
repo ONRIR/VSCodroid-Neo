@@ -64,6 +64,13 @@ jobs:
           echo "$REPLACE_TAG" | grep -Eq '^build-[0-9]+$'
           echo "BUILD_NUMBER_OVERRIDE=${REPLACE_TAG#build-}" >> "$GITHUB_ENV"
 
+      # The repository was recreated as a real fork of the original project, so its run counter started again.
+      # Builds up to 17 were published from the earlier repository. Adding 17 keeps every number above them,
+      # so the in-app Updates screen (which compares build numbers) still sees these builds as newer.
+      - name: Number the build after the ones from the earlier repository
+        if: inputs.replace_tag == ''
+        run: echo "BUILD_NUMBER_OVERRIDE=$((GITHUB_RUN_NUMBER + 17))" >> "$GITHUB_ENV"
+
       - name: Set up JDK 17
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -490,9 +497,9 @@ jobs:
           cp android/app/build/outputs/apk/debug/app-debug.apk VSCodroid-Neo-debug.apk
           sha256sum VSCodroid-Neo-debug.apk | tee VSCodroid-Neo-debug.apk.sha256
           if [ "$GITHUB_EVENT_NAME" = push ]; then
-            tag="build-${GITHUB_RUN_NUMBER}"
+            tag="build-${BUILD_NUMBER_OVERRIDE:-$GITHUB_RUN_NUMBER}"
             gh release create "$tag" VSCodroid-Neo-debug.apk VSCodroid-Neo-debug.apk.sha256 \
-              --title "VSCodroid Neo build $GITHUB_RUN_NUMBER" \
+              --title "VSCodroid Neo build ${BUILD_NUMBER_OVERRIDE:-$GITHUB_RUN_NUMBER}" \
               --notes "$(git log -1 --format=%B "$GITHUB_SHA" | head -c 1500)" --target "$GITHUB_SHA"
           elif [ -n "${REPLACE_TAG:-}" ]; then
             gh release upload "$REPLACE_TAG" VSCodroid-Neo-debug.apk VSCodroid-Neo-debug.apk.sha256 --clobber
@@ -555,6 +562,6 @@ jobs:
           if [ -n "${REPLACE_TAG:-}" ]; then
             tag="$REPLACE_TAG"
           else
-            tag="build-${GITHUB_RUN_NUMBER}"
+            tag="build-${BUILD_NUMBER_OVERRIDE:-$GITHUB_RUN_NUMBER}"
           fi
           gh release upload "$tag" VSCodroid-Neo-cpp-debug.apk VSCodroid-Neo-cpp-debug.apk.sha256 --clobber
