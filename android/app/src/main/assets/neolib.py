@@ -9,6 +9,7 @@ Run it as:  python3 ~/.vscodroid/neolib.py <command>
   installed            what is in ~/libs
   flags [name ...]     compiler flags for the installed libraries (all if no name)
   init                 write compile_flags.txt here, so clangd finds the headers
+  init --cmake         also write a CMakeLists.txt here (kept if one exists), for cmake -G Ninja
   remove <name>        delete a library from ~/libs
 
 Example:
@@ -276,11 +277,31 @@ def cmd_installed():
         print("%-18s %s" % (n, "verified" if m and m.get("verified") else "cloned, not verified"))
 
 
-def cmd_init():
-    lines = ["-std=c++17"] + flags_for(installed_names())
+def cmd_init(args=()):
+    flags = flags_for(installed_names())
+    lines = ["-std=c++17"] + flags
     with open("compile_flags.txt", "w") as f:
         f.write("\n".join(lines) + "\n")
     print("wrote compile_flags.txt (%d lines). clangd reads it from this folder." % len(lines))
+    if "--cmake" not in args:
+        return
+    if os.path.exists("CMakeLists.txt"):
+        print("CMakeLists.txt already exists here, left alone.")
+        return
+    name = re.sub(r"[^A-Za-z0-9_]", "_", os.path.basename(os.getcwd())) or "app"
+    incs = [x[2:] for x in flags if x.startswith("-I")]
+    defs = [x[2:] for x in flags if x.startswith("-D")]
+    out = ["cmake_minimum_required(VERSION 3.20)", "project(%s CXX)" % name,
+           "set(CMAKE_CXX_STANDARD 17)", "set(CMAKE_CXX_STANDARD_REQUIRED ON)",
+           "file(GLOB SOURCES CONFIGURE_DEPENDS *.cpp src/*.cpp)",
+           "add_executable(%s ${SOURCES})" % name]
+    if incs:
+        out.append("target_include_directories(%s PRIVATE %s)" % (name, " ".join('"%s"' % i for i in incs)))
+    if defs:
+        out.append("target_compile_definitions(%s PRIVATE %s)" % (name, " ".join(defs)))
+    with open("CMakeLists.txt", "w") as f:
+        f.write("\n".join(out) + "\n")
+    print("wrote CMakeLists.txt. Build:  cmake -S . -B build -G Ninja && cmake --build build")
 
 
 def cmd_remove(args):
@@ -314,7 +335,7 @@ def main():
     elif c == "flags":
         print(" ".join(flags_for(rest or installed_names())))
     elif c == "init":
-        cmd_init()
+        cmd_init(rest)
     elif c == "remove":
         cmd_remove(rest)
     else:
