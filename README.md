@@ -12,7 +12,7 @@ This repository is a fork of VSCodroid by Yudhi Armyndharis and the VSCodroid Co
   <img src="docs/logo/vscodroid.png" alt="VSCodroid Logo" width="150">
 </p>
 
-<h1 align="center">VSCodroid</h1>
+<h1 align="center">VSCodroid Neo</h1>
 
 <p align="center">
   <strong>VS Code, natively on Android.</strong><br>
@@ -21,11 +21,11 @@ This repository is a fork of VSCodroid by Yudhi Armyndharis and the VSCodroid Co
 </p>
 
 <p align="center">
-  <a href="https://github.com/rmyndharis/VSCodroid/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/rmyndharis/VSCodroid/build.yml?style=flat-square&logo=github&label=CI" alt="CI"></a>
-  <a href="https://github.com/rmyndharis/VSCodroid/releases"><img src="https://img.shields.io/github/v/release/rmyndharis/VSCodroid?style=flat-square&logo=github" alt="Release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/rmyndharis/VSCodroid?style=flat-square" alt="License"></a>
-  <a href="https://github.com/rmyndharis/VSCodroid/stargazers"><img src="https://img.shields.io/github/stars/rmyndharis/VSCodroid?style=flat-square&logo=github" alt="Stars"></a>
-  <a href="https://github.com/rmyndharis/VSCodroid/issues"><img src="https://img.shields.io/github/issues/rmyndharis/VSCodroid?style=flat-square" alt="Issues"></a>
+  <a href="https://github.com/ONRIR/VSCodroid-Neo/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/ONRIR/VSCodroid-Neo/build.yml?style=flat-square&logo=github&label=CI" alt="CI"></a>
+  <a href="https://github.com/ONRIR/VSCodroid-Neo/releases"><img src="https://img.shields.io/github/v/release/ONRIR/VSCodroid-Neo?style=flat-square&logo=github" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/ONRIR/VSCodroid-Neo?style=flat-square" alt="License"></a>
+  <a href="https://github.com/ONRIR/VSCodroid-Neo/stargazers"><img src="https://img.shields.io/github/stars/ONRIR/VSCodroid-Neo?style=flat-square&logo=github" alt="Stars"></a>
+  <a href="https://github.com/ONRIR/VSCodroid-Neo/issues"><img src="https://img.shields.io/github/issues/ONRIR/VSCodroid-Neo?style=flat-square" alt="Issues"></a>
 </p>
 
 <p align="center">
@@ -43,21 +43,6 @@ This repository is a fork of VSCodroid by Yudhi Armyndharis and the VSCodroid Co
 </p>
 
 ---
-<p align="center">
-  <a href="https://play.google.com/store/apps/details?id=com.vscodroid">
-    <img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" alt="Get it on Google Play" width="250">
-  </a>
-</p>
-
-> [!TIP]
->
-> ### 🚀 Now Available on Google Play!
->
-> VSCodroid is publicly available on Google Play. Download it now and start coding on your Android device.
->
-> 🔗 **[Get VSCodroid on Google Play](https://play.google.com/store/apps/details?id=com.vscodroid)**
-
-
 > _What if the next great developer is holding a phone, not a laptop?_
 > _What if a career in software could start without buying expensive hardware?_
 > _What if all you needed was curiosity, effort, and the device already in your pocket?_
@@ -193,14 +178,15 @@ flowchart TD
 
 ## 🚀 Getting Started
 
-### Install from Google Play
+### Install from GitHub Releases
 
-1. **Install** from [Google Play](https://play.google.com/store/apps/details?id=com.vscodroid).
+VSCodroid Neo is not on Google Play. Debug-signed APKs are built by GitHub Actions.
+
+1. **Install** the APK from [GitHub Releases](https://github.com/ONRIR/VSCodroid-Neo/releases): `VSCodroid-Neo-debug.apk` (normal) or `VSCodroid-Neo-cpp-debug.apk` (C/C++ toolchain inside).
 2. Open the app. Core binaries extract automatically the first time, behind a progress bar.
 3. Pick your languages (Ruby, Java 25, C/C++). They install automatically.
 4. Start coding. Editor, terminal, and tools are ready.
 
-> You can also download APKs directly from [GitHub Releases](https://github.com/rmyndharis/VSCodroid/releases).
 
 ### What's Included
 
@@ -230,8 +216,8 @@ separate workflow and fetched as a verified tarball by `scripts/fetch-vscode-oss
 
 ```bash
 # Clone the repository
-git clone https://github.com/rmyndharis/VSCodroid.git
-cd VSCodroid
+git clone https://github.com/ONRIR/VSCodroid-Neo.git
+cd VSCodroid-Neo
 
 # Build the Android app
 (cd android && ./gradlew assembleDebug)
@@ -296,8 +282,8 @@ We welcome contributions in code, docs, testing, UX feedback, and bug reports. I
 
 ```bash
 # Get started
-git clone https://github.com/rmyndharis/VSCodroid.git
-cd VSCodroid
+git clone https://github.com/ONRIR/VSCodroid-Neo.git
+cd VSCodroid-Neo
 
 # Read the contributing guide for setup details
 # See CONTRIBUTING.md
@@ -307,8 +293,8 @@ Please read our [Contributing Guide](CONTRIBUTING.md) before submitting a Pull R
 
 Quick links:
 
-- 🐛 [Report a Bug](https://github.com/rmyndharis/VSCodroid/issues/new?template=bug_report.yml)
-- 💡 [Request a Feature](https://github.com/rmyndharis/VSCodroid/issues/new?template=feature_request.yml)
+- 🐛 [Report a Bug](https://github.com/ONRIR/VSCodroid-Neo/issues/new?template=bug_report.yml)
+- 💡 [Request a Feature](https://github.com/ONRIR/VSCodroid-Neo/issues/new?template=feature_request.yml)
 - 📖 [Documentation](docs/)
 
 ## 📚 Documentation
@@ -330,7 +316,7 @@ Quick links:
 | [Glossary](docs/11-GLOSSARY.md)                                              | Terms and definitions                                      |
 | [Implementation Plan](docs/12-IMPLEMENTATION_PLAN.md)                        | Week-by-week task breakdown with dependencies              |
 | [Third-Party Attribution](NOTICE.md)                                         | Licenses for all bundled software                          |
-| [Privacy Policy](https://rmyndharis.github.io/VSCodroid/privacy-policy.html) | Data collection and privacy practices                      |
+| [Privacy Policy](https://github.com/ONRIR/VSCodroid-Neo/blob/main/docs/PRIVACY_POLICY.md) | Data collection and privacy practices                      |
 
 ## 🔒 Security
 
@@ -345,7 +331,7 @@ The bundled editor server is built from the MIT-licensed [Code - OSS](https://gi
 - "Visual Studio Code" and "VS Code" are trademarks of Microsoft.
 - Uses [Open VSX](https://open-vsx.org) extension registry, not Microsoft Marketplace.
 - See [NOTICE.md](NOTICE.md) for third-party attribution.
-- See [Privacy Policy](https://rmyndharis.github.io/VSCodroid/privacy-policy.html) for data practices.
+- See [Privacy Policy](https://github.com/ONRIR/VSCodroid-Neo/blob/main/docs/PRIVACY_POLICY.md) for data practices.
 
 ## 📄 License
 
@@ -356,10 +342,10 @@ That licence does not extend to the third-party components VSCodroid downloads o
 ---
 
 <p align="center">
-  <a href="https://github.com/rmyndharis/VSCodroid/issues">🐛 Issues</a> •
-  <a href="https://github.com/rmyndharis/VSCodroid/releases">📦 Releases</a>
+  <a href="https://github.com/ONRIR/VSCodroid-Neo/issues">🐛 Issues</a> •
+  <a href="https://github.com/ONRIR/VSCodroid-Neo/releases">📦 Releases</a>
 </p>
 
 <p align="center">
-  Made with ❤️ for mobile developers everywhere by Yudhi Armyndharis & VSCodroid Community
+  VSCodroid Neo is modified from VSCodroid by Yudhi Armyndharis & the VSCodroid Community (MIT)
 </p>
