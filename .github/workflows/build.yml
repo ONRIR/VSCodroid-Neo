@@ -556,6 +556,8 @@ jobs:
           have=$(sha256sum android/app/src/main/assets/toolchains/toolchain_cpp.zip | cut -d' ' -f1)
           echo "published $want"; echo "downloaded $have"
           [ -n "$want" ] && [ "$want" = "$have" ]
+          # Neo: cmake, ctest and ninja go into that ZIP (Termux packages, checked against the signed index).
+          bash scripts/neo-add-cmake.sh android/app/src/main/assets/toolchains/toolchain_cpp.zip
           # Extra extensions for the C/C++ build only, from Open VSX, each pinned to a sha256. A VSIX is a ZIP
           # whose extension/ folder is the extension; it goes into the assets exactly like the other
           # bundled marketplace extensions (directory publisher.name-version), so the first-run setup
