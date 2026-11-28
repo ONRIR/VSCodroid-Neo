@@ -70,7 +70,7 @@ jobs:
       # 14 to 17 are build 4. The in-app Updates screen compares these numbers.
       - name: Number the build after the ones from the earlier repository
         if: inputs.replace_tag == ''
-        run: echo "BUILD_NUMBER_OVERRIDE=5" >> "$GITHUB_ENV"
+        run: echo "BUILD_NUMBER_OVERRIDE=6" >> "$GITHUB_ENV"
 
       - name: Set up JDK 17
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0

@@ -149,7 +149,36 @@ internal fun MainActivity.injectTouchSelection() {
             setInterval(refresh, 120);
 
             // One drag at a time, from a handle or from a long press that is still down.
+            // The synthetic clicks a drag makes focus the editor's input, and Android answers by raising the
+            // keyboard, which resizes the page under the finger. If the keyboard was down when the drag began,
+            // keep it down for the drag (inputmode none), then give the input its mode back.
+            var maxH = window.innerHeight, held = [], heldTimer = 0;
+            function keyboardUp() {
+                maxH = Math.max(maxH, window.innerHeight);
+                return window.innerHeight < maxH * 0.8;
+            }
+            function holdKeyboard() {
+                if (heldTimer) { clearTimeout(heldTimer); heldTimer = 0; }
+                if (held.length || keyboardUp()) return;
+                var els = document.querySelectorAll('.monaco-editor textarea.inputarea, .monaco-editor .native-edit-context');
+                for (var i = 0; i < els.length; i++) {
+                    held.push({ el: els[i], had: els[i].getAttribute('inputmode') });
+                    els[i].setAttribute('inputmode', 'none');
+                }
+            }
+            function releaseKeyboard() {
+                if (!held.length || heldTimer) return;
+                heldTimer = setTimeout(function() {
+                    heldTimer = 0;
+                    for (var i = 0; i < held.length; i++) {
+                        if (held[i].had === null) held[i].el.removeAttribute('inputmode');
+                        else held[i].el.setAttribute('inputmode', held[i].had);
+                    }
+                    held = [];
+                }, 400);
+            }
             function begin(mode, id, lines, editor, x, y, offX, offY) {
+                holdKeyboard();
                 sd = { mode: mode, id: id, lines: lines, editor: editor, x: x, y: y, offX: offX, offY: offY,
                        frame: 0, pen: false, scroller: editor.querySelector('.monaco-scrollable-element') };
             }
@@ -253,6 +282,7 @@ internal fun MainActivity.injectTouchSelection() {
                 if (sd.frame) cancelAnimationFrame(sd.frame);
                 if (sd.pen) penMode(sd.lines, false);
                 sd = null;
+                releaseKeyboard();
             }
 
             // Handle drags.
@@ -298,6 +328,7 @@ internal fun MainActivity.injectTouchSelection() {
                 if (!press || press.fired) return;
                 if (window.__vscodroidCaretDragged) { press = null; return; }
                 press.fired = true;
+                holdKeyboard();
                 dispatchOn(press.lines, '-monaco-gesturetap', press.x, press.y, 2);
                 try { if (navigator.vibrate) navigator.vibrate(15); } catch (err) {}
                 begin('press', press.id, press.lines, press.editor, press.x, press.y, 0, 0);
