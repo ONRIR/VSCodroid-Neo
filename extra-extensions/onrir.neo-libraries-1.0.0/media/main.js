@@ -4,7 +4,7 @@
     const app = document.getElementById('app');
     let state = { status: null, progress: {}, history: [], restoring: false };
     let confirming = null;
-    const form = { url: '', tag: '', commit: '', name: '', search: '' };
+    const form = { url: '', tag: '', commit: '', name: '', search: '', historyOpen: true };
 
     // What each library needs, for display only. Checked by compiling the pinned headers with g++ 11
     // (C++ standard) and from the Termux package list (extra packages neolib also downloads).
@@ -72,7 +72,9 @@
             for (const n of names) kids.push(progressRow(n, state.progress[n]));
         }
         if (state.history.length) {
-            kids.push(el('h2', { text: 'Recent operations' }));
+            const box = el('details', { class: 'hist', open: form.historyOpen, ontoggle: (ev) => { form.historyOpen = ev.target.open; } },
+                el('summary', { class: 'h2', text: 'Recent operations (' + state.history.length + ')' }));
+            kids.push(box);
             for (const e of state.history) {
                 const busy = !!state.progress[e.lib] || state.restoring;
                 const what = (e.lib || 'libraries') + (e.tag ? ' (' + e.tag + ')' : '');
@@ -91,9 +93,10 @@
                 if (e.retry && !e.present && e.state !== 'done' && e.op !== 'input') {
                     row.append(el('div', { class: 'actions' }, btn('Retry', () => send(e.retry), 'secondary', busy)));
                 }
-                kids.push(row);
+                box.append(row);
             }
-            kids.push(el('div', { class: 'actions' }, btn('Clear history', () => send({ type: 'clearHistory' }), 'secondary')));
+            box.append(el('div', { class: 'actions' }, btn('Clear history', () => send({ type: 'clearHistory' }), 'secondary')));
+            box.append(el('div', { class: 'note', text: 'Clear history only removes this list. Installed libraries, the download cache and the lock file are not touched.' }));
         }
         if (s && !s.error) {
             const installedNames = new Set(s.installed.map((i) => i.name));
