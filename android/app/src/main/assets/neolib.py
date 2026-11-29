@@ -4,7 +4,9 @@
 Run it as:  python3 ~/.vscodroid/neolib.py <command>
 
   list                 the curated libraries, with download size
-  add <name> [...]     download a curated library (pinned version, sha256 checked)
+  add <name> [...]     download a curated library (header-only ones are pinned by sha256;
+                       native ones come from the Termux package repository, checked against
+                       its index and for the right CPU)
   clone <github-url>   git clone a GitHub repository into ~/libs (NOT verified)
   installed            what is in ~/libs
   flags [name ...]     compiler flags for the installed libraries (all if no name)
@@ -26,13 +28,16 @@ import re
 import shutil
 import subprocess
 import sys
+import struct
 import tarfile
+import time
 import tempfile
 import urllib.request
 
 HOME = os.path.expanduser("~")
 LIBS = os.path.join(HOME, "libs")
 META = ".neolib.json"
+CACHE = os.path.join(HOME, ".cache", "neolib")
 
 # kind "files": single files copied to include/<dest>.
 # kind "tar":   a source archive, only <subdir> is kept as include/.
@@ -123,6 +128,13 @@ def die(msg, code=1):
 
 def fetch(url, expected):
     """Download url to a temp file and return its path, only if sha256 matches."""
+    cached = os.path.join(CACHE, expected)
+    if os.path.isfile(cached) and sha256_of(cached) == expected:
+        fd, path = tempfile.mkstemp(prefix="neolib-")
+        os.close(fd)
+        shutil.copyfile(cached, path)
+        print("  ok %s (from cache)" % url.rsplit("/", 1)[-1])
+        return path
     req = urllib.request.Request(url, headers={"User-Agent": "vscodroid-neolib"})
     h = hashlib.sha256()
     fd, path = tempfile.mkstemp(prefix="neolib-")
@@ -143,7 +155,20 @@ def fetch(url, expected):
         os.unlink(path)
         die("checksum mismatch for %s\n  expected %s\n  got      %s\nNothing was installed." % (url, expected, h.hexdigest()))
     print("  ok %s (%.1f MB)" % (url.rsplit("/", 1)[-1], size / 1e6))
+    try:
+        os.makedirs(CACHE, exist_ok=True)
+        shutil.copyfile(path, cached)
+    except OSError:
+        pass
     return path
+
+
+def sha256_of(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def safe_members(tf, strip_prefix):
@@ -205,6 +230,207 @@ def install(name):
     print("  use: " + spec["use"])
 
 
+# ---- Native libraries (Termux package repository) ----------------------------------------------
+# Built for Android on this CPU by the Termux project. The package list and each package's sha256
+# come from the repository's index over https; the index's own signature is not checked here
+# (the app's toolchains are checked against it when the release is built). Every file that
+# is kept is tested to be a 64-bit ARM program or library. Packages the app already carries are
+# not downloaded again.
+TERMUX_REPOS = ["https://packages.termux.dev/apt/termux-main", "https://packages-cf.termux.dev/apt/termux-main"]
+TERMUX_PREFIX = "data/data/com.termux/files/usr/"
+PROVIDED = {"libc++", "zlib", "libbz2", "liblzma", "libiconv", "libandroid-support", "openssl",
+            "libexpat", "libffi", "libsqlite", "libz", "libzstd", "ca-certificates"}
+NATIVE = {
+    "boost": {"pkg": "boost", "about": "Boost C++ libraries (headers and compiled parts), from Termux"},
+    "eigen": {"pkg": "eigen", "about": "Eigen linear algebra, headers only, from Termux"},
+    "libpng": {"pkg": "libpng", "about": "PNG images, from Termux. Link: -lpng16"},
+    "libjpeg-turbo": {"pkg": "libjpeg-turbo", "about": "JPEG images, from Termux. Link: -ljpeg"},
+    "freetype": {"pkg": "freetype", "about": "Font rendering (brings brotli and libpng), from Termux. Link: -lfreetype"},
+    "libsodium": {"pkg": "libsodium", "about": "Crypto library, from Termux. Link: -lsodium"},
+}
+
+
+def termux_index():
+    os.makedirs(CACHE, exist_ok=True)
+    path = os.path.join(CACHE, "termux-Packages")
+    if os.path.isfile(path) and time.time() - os.path.getmtime(path) < 3600:
+        return open(path, encoding="utf-8", errors="ignore").read(), TERMUX_REPOS[0]
+    last = None
+    for repo in TERMUX_REPOS:
+        try:
+            req = urllib.request.Request(repo + "/dists/stable/main/binary-aarch64/Packages",
+                                         headers={"User-Agent": "vscodroid-neolib"})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                data = r.read().decode("utf-8", "ignore")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(data)
+            return data, repo
+        except Exception as e:
+            last = e
+    die("could not read the Termux package index (%s)" % last)
+
+
+def parse_index(text):
+    pk = {}
+    for block in text.split("\n\n"):
+        d = {}
+        for line in block.split("\n"):
+            if ": " in line and not line.startswith(" "):
+                k, v = line.split(": ", 1)
+                d[k] = v
+        if "Package" in d:
+            pk.setdefault(d["Package"], d)
+    return pk
+
+
+def resolve_native(pk, name, seen=None):
+    seen = [] if seen is None else seen
+    if name in seen or name in PROVIDED:
+        return seen
+    if name not in pk:
+        die("package '%s' is not in the Termux index" % name)
+    for dep in pk[name].get("Depends", "").split(","):
+        dep = dep.split("|")[0].strip().split(" ")[0]
+        if dep:
+            resolve_native(pk, dep, seen)
+    seen.append(name)
+    return seen
+
+
+def ar_member(path, wanted_prefix):
+    """The bytes of the first member of a .deb (an ar archive) whose name starts with wanted_prefix."""
+    with open(path, "rb") as f:
+        if f.read(8) != b"!<arch>\n":
+            die("%s is not a .deb" % path)
+        while True:
+            hdr = f.read(60)
+            if len(hdr) < 60:
+                return None, None
+            name = hdr[:16].decode().strip().rstrip("/")
+            size = int(hdr[48:58].decode().strip())
+            if name.startswith(wanted_prefix):
+                return name, f.read(size)
+            f.seek(size + (size & 1), 1)
+
+
+def elf_check(data):
+    """Returns (ok, note). ok is False when this is not a 64-bit ARM program or library for Android."""
+    if data[:4] != b"\x7fELF":
+        return True, ""
+    if data[4] != 2 or data[5] != 1:
+        return False, "not 64-bit little endian"
+    machine = struct.unpack_from("<H", data, 18)[0]
+    if machine != 183:
+        return False, "built for another CPU (machine %d), not 64-bit ARM" % machine
+    phoff = struct.unpack_from("<Q", data, 32)[0]
+    phentsize, phnum = struct.unpack_from("<HH", data, 54)
+    align = None
+    for i in range(phnum):
+        ptype, _fl, off, _va, _pa, fsz, _msz, al = struct.unpack_from("<IIQQQQQQ", data, phoff + i * phentsize)
+        if ptype == 3:
+            interp = data[off:off + fsz].split(b"\0")[0].decode("latin1")
+            if "android" not in interp and "linker" not in interp:
+                return False, "needs the program loader %s, which Android does not have" % interp
+        if ptype == 1:
+            align = al if align is None else min(align, al)
+    note = ""
+    if align is not None and align < 16384:
+        note = "4 KB aligned: fine on phones with 4 KB pages, will not load on 16 KB page phones"
+    return True, note
+
+
+def install_native(name, pk, repo):
+    spec = NATIVE[name]
+    order = resolve_native(pk, spec["pkg"])
+    dest = os.path.join(LIBS, name)
+    tmpdest = dest + ".part"
+    shutil.rmtree(tmpdest, ignore_errors=True)
+    os.makedirs(os.path.join(tmpdest, "include"))
+    os.makedirs(os.path.join(tmpdest, "lib"))
+    print("Adding %s (packages: %s)" % (name, ", ".join(order)))
+    notes = set()
+    sonames = set()
+    for pkg in order:
+        meta = pk[pkg]
+        sha = meta.get("SHA256", "")
+        if not sha:
+            die("the index lists no checksum for %s" % pkg)
+        deb = fetch(repo + "/" + meta["Filename"], sha)
+        try:
+            _n, blob = ar_member(deb, "data.tar")
+            if blob is None:
+                die("%s has no data archive" % pkg)
+            fd, tpath = tempfile.mkstemp(prefix="neolib-tar-")
+            with os.fdopen(fd, "wb") as t:
+                t.write(blob)
+            try:
+                with tarfile.open(tpath, "r:*") as tf:
+                    extract_native(tf, tmpdest, notes, sonames)
+            finally:
+                os.unlink(tpath)
+        finally:
+            os.unlink(deb)
+    got = sorted(os.listdir(os.path.join(tmpdest, "include")))
+    if not got and not sonames:
+        die("%s held no headers or libraries; nothing installed" % name)
+    libnames = sorted(re.sub(r"^lib(.*?)\.so.*$", r"\1", n) for n in sonames if n.startswith("lib") and ".so" in n)
+    libnames = sorted(set(libnames))
+    meta = {"name": name, "include": "include", "libdir": "lib", "libs": libnames, "defines": [],
+            "verified": "index-sha256", "about": spec["about"]}
+    with open(os.path.join(tmpdest, META), "w") as f:
+        json.dump(meta, f)
+    shutil.rmtree(dest, ignore_errors=True)
+    os.rename(tmpdest, dest)
+    print("  installed in %s" % dest)
+    if libnames:
+        shown = " ".join("-l" + n for n in libnames[:10]) + (" ... (%d in all, see: ls %s/lib)" % (len(libnames), dest) if len(libnames) > 10 else "")
+        print("  link with: " + shown + "   (flags adds -L and -rpath)")
+    for n in sorted(notes):
+        print("  note: " + n)
+
+
+def extract_native(tf, root, notes, sonames):
+    members = {m.name: m for m in tf.getmembers()}
+    for m in members.values():
+        name = m.name.lstrip("./")
+        if not name.startswith(TERMUX_PREFIX):
+            continue
+        rel = name[len(TERMUX_PREFIX):]
+        if not (rel.startswith("include/") or rel.startswith("lib/")):
+            continue
+        if rel.startswith("lib/") and not (".so" in rel.rsplit("/", 1)[-1] or rel.endswith(".a")):
+            continue
+        if rel.startswith("lib/") and rel.count("/") > 1:
+            continue
+        if ".." in rel.split("/") or rel.startswith("/"):
+            continue
+        src = m
+        hops = 0
+        while src.issym() and hops < 5:
+            tgt = os.path.normpath(os.path.join(os.path.dirname(src.name.lstrip("./")), src.linkname))
+            nxt = members.get("./" + tgt) or members.get(tgt)
+            if nxt is None:
+                break
+            src = nxt
+            hops += 1
+        if not src.isfile():
+            continue
+        data = tf.extractfile(src).read()
+        if rel.startswith("lib/"):
+            ok, note = elf_check(data)
+            if not ok:
+                die("%s is not usable here: %s. Nothing installed." % (rel, note))
+            if note:
+                notes.add(note)
+            sonames.add(rel.rsplit("/", 1)[-1])
+        target = os.path.join(root, rel)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "wb") as out:
+            out.write(data)
+        if rel.startswith("lib/"):
+            os.chmod(target, 0o755)
+
+
 def read_meta(name):
     try:
         with open(os.path.join(LIBS, name, META)) as f:
@@ -226,6 +452,10 @@ def flags_for(names):
         if not m:
             continue
         out.append("-I" + os.path.join(LIBS, n, m["include"]))
+        if m.get("libdir") and m.get("libs"):
+            d = os.path.join(LIBS, n, m["libdir"])
+            out.append("-L" + d)
+            out.append("-Wl,-rpath," + d)
         out.extend("-D" + d for d in m.get("defines", []))
     return out
 
@@ -236,9 +466,12 @@ def cmd_list():
         s = CATALOG[n]
         mark = "[installed] " if read_meta(n) else ""
         print("%-14s %-12s %s%s" % (n, "Header-only", mark, s["about"]))
+    for n in sorted(NATIVE):
+        mark = "[installed] " if read_meta(n) else ""
+        print("%-14s %-12s %s%s" % (n, "Native", mark, NATIVE[n]["about"]))
     print("")
-    print("Native libraries (Raylib, SFML, Boost...) are not offered yet: they need CMake")
-    print("and a build check on Android first. Any GitHub repo: clone <url>.")
+    print("Native ones are Android builds from the Termux repository, checked for 64-bit ARM.")
+    print("Raylib, SFML and SDL are not in that repository. Any GitHub repo: clone <url>.")
 
 
 def cmd_clone(args):
@@ -299,6 +532,11 @@ def cmd_init(args=()):
         out.append("target_include_directories(%s PRIVATE %s)" % (name, " ".join('"%s"' % i for i in incs)))
     if defs:
         out.append("target_compile_definitions(%s PRIVATE %s)" % (name, " ".join(defs)))
+    ldirs = [x[2:] for x in flags if x.startswith("-L")]
+    if ldirs:
+        out.append("target_link_directories(%s PRIVATE %s)" % (name, " ".join('"%s"' % d for d in ldirs)))
+        out.append("target_link_options(%s PRIVATE %s)" % (name, " ".join('"-Wl,-rpath,%s"' % d for d in ldirs)))
+        out.append("# add the libraries you use, e.g. target_link_libraries(%s PRIVATE png16)" % name)
     with open("CMakeLists.txt", "w") as f:
         f.write("\n".join(out) + "\n")
     print("wrote CMakeLists.txt. Build:  cmake -S . -B build -G Ninja && cmake --build build")
@@ -326,8 +564,15 @@ def main():
         if not rest:
             die("usage: add <name> [...]")
         os.makedirs(LIBS, exist_ok=True)
+        index = None
         for n in rest:
-            install(n)
+            if n in NATIVE:
+                if index is None:
+                    text, repo = termux_index()
+                    index = (parse_index(text), repo)
+                install_native(n, index[0], index[1])
+            else:
+                install(n)
     elif c == "clone":
         cmd_clone(rest)
     elif c == "installed":
