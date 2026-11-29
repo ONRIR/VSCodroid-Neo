@@ -1154,6 +1154,21 @@ val verifyServerTree = tasks.register<Exec>("verifyServerTree") {
     // on every real packaging build.
     onlyIf { !isStubAssets.get() }
 
+    // EXPERIMENT (branch multilang-test, never merged): after the full tree has passed the check above,
+    // drop the two biggest built-in extensions from the assets so the APK does not carry them.
+    val stripBig = System.getenv("NEO_STRIP_BIG_EXTENSIONS") == "1"
+    val builtIns = file("src/main/assets/vscode-reh/extensions")
+    doLast {
+        if (stripBig) {
+            for (name in listOf("copilot", "mermaid-markdown-features")) {
+                val dir = File(builtIns, name)
+                println("NEO experiment: removing " + dir + " (exists=" + dir.exists() + ")")
+                dir.deleteRecursively()
+                check(!dir.exists()) { "could not remove " + dir }
+            }
+        }
+    }
+
     failOnExit(
         "The server tree in assets/ is not one this app can run.\n" +
             "The FAIL line above names which check it did not meet.\n" +

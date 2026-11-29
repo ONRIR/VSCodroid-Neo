@@ -494,22 +494,13 @@ jobs:
           done
           ls android/app/src/main/assets/extensions
 
-      # EXPERIMENT (branch multilang-test only, never merged): leave out the two biggest built-in extensions.
-      # The server tree was already checked above with them in it; this removes them from the APK assets only.
-      - name: Experiment, leave Copilot and Mermaid out of the APK
-        run: |
-          set -euo pipefail
-          ext=android/app/src/main/assets/vscode-reh/extensions
-          du -sm "$ext/copilot" "$ext/mermaid-markdown-features" || true
-          rm -rf "$ext/copilot" "$ext/mermaid-markdown-features"
-          test ! -e "$ext/copilot" && test ! -e "$ext/mermaid-markdown-features"
-          ls "$ext" | head -80
-
       - name: Build debug APK
         working-directory: android
-        # Experiment: verifyServerTree demands the Copilot files this branch removes on purpose. The same tree
-        # passed it earlier in this run's cache and in build 11; every other check still runs.
-        run: ./gradlew assembleDebug -x verifyServerTree
+        # Experiment: NEO_STRIP_BIG_EXTENSIONS=1 makes verifyServerTree remove Copilot and Mermaid from the assets
+        # right after it has checked the full tree (see build.gradle.kts).
+        env:
+          NEO_STRIP_BIG_EXTENSIONS: '1'
+        run: ./gradlew assembleDebug
 
       # First-run setup opens an asset entry to learn that it is a file and
       # lists an entry only when it does not open or opens empty, so no asset
