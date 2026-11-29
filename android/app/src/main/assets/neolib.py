@@ -4,6 +4,7 @@
 Run it as:  python3 ~/.vscodroid/neolib.py <command>
 
   list                 the curated libraries, with download size
+  add-termux <pkg>     install one Termux package found by its header (name must be in the live index)
   add <name> [...]     download a curated library (header-only ones are pinned by sha256;
                        native ones come from the Termux package repository, checked against
                        its index and for the right CPU)
@@ -526,13 +527,28 @@ def elf_check(data):
     return True, note
 
 
-def install_native(name, pk, repo):
+PKG_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]{0,60}$")
+EXTRA_INCLUDE_RE = re.compile(r"^(eigen3|opencv4|[a-z][a-z0-9]*-[0-9]+(\.[0-9]+)*)$")
+
+
+def dynamic_spec(pkg, pk):
+    """A package picked from the header table. It must be in the live Termux index, nothing else is accepted."""
+    if not PKG_RE.match(pkg or ""):
+        die("'%s' is not a valid Termux package name" % pkg)
+    if pkg not in pk:
+        die("package '%s' is not in the Termux index" % pkg)
+    if pkg in NATIVE or pkg in CATALOG:
+        die("'%s' is already one of the listed libraries; add it by that name" % pkg)
+    return {"pkg": pkg, "about": "%s, from Termux (found by its header)" % pkg}
+
+
+def install_native(name, pk, repo, spec=None):
     with lib_lock(name):
-        _install_native(name, pk, repo)
+        _install_native(name, pk, repo, spec)
 
 
-def _install_native(name, pk, repo):
-    spec = NATIVE[name]
+def _install_native(name, pk, repo, spec=None):
+    spec = spec or NATIVE[name]
     order = resolve_native(pk, spec["pkg"])
     dest = os.path.join(LIBS, name)
     tmpdest = dest + ".part"
@@ -567,12 +583,14 @@ def _install_native(name, pk, repo):
         die("%s held no headers or libraries; nothing installed" % name)
     libnames = sorted(re.sub(r"^lib(.*?)\.so.*$", r"\1", n) for n in sonames if n.startswith("lib") and ".so" in n)
     libnames = sorted(set(libnames))
+    extra = [d for d in got if EXTRA_INCLUDE_RE.match(d) and os.path.isdir(os.path.join(tmpdest, "include", d))]
     meta = {"name": name, "include": "include", "libdir": "lib", "libs": libnames, "defines": [],
+            "extra_include": extra,
             "verified": "index-sha256", "about": spec["about"]}
     with open(os.path.join(tmpdest, META), "w") as f:
         json.dump(meta, f)
     swap_in(tmpdest, dest)
-    lock_update(name, {"source": "termux", "repo": repo, "about": spec["about"],
+    lock_update(name, {"source": "termux", "repo": repo, "about": spec["about"], "pkg": spec["pkg"],
                        "packages": {p: {"version": pk[p].get("Version", ""), "sha256": pk[p].get("SHA256", ""),
                                         "filename": pk[p].get("Filename", "")} for p in order}})
     print("  installed in %s" % dest)
@@ -646,6 +664,9 @@ def flags_for(names):
         if not m:
             continue
         out.append("-I" + os.path.join(LIBS, n, m["include"]))
+        for x in m.get("extra_include", []):
+            if re.fullmatch(r"[A-Za-z0-9_.+-]+", str(x)):
+                out.append("-I" + os.path.join(LIBS, n, m["include"], x))
         if m.get("libdir") and m.get("libs"):
             d = os.path.join(LIBS, n, m["libdir"])
             out.append("-L" + d)
@@ -846,11 +867,11 @@ def cmd_restore():
             cmd_get([e["repo_url"], name, "--commit", e["commit"]], expect_sha=e["archive_sha256"])
         elif src == "catalog" and name in CATALOG:
             install(name)
-        elif src == "termux" and name in NATIVE:
+        elif src == "termux" and (name in NATIVE or e.get("pkg")):
             if index is None:
                 text, repo = termux_index()
                 index = (parse_index(text), repo)
-            install_native(name, index[0], index[1])
+            install_native(name, index[0], index[1], None if name in NATIVE else dynamic_spec(e.get("pkg"), index[0]))
             for pkg, info in e.get("packages", {}).items():
                 now = index[0].get(pkg, {}).get("SHA256", "")
                 if info.get("sha256") and now and now != info["sha256"]:
@@ -979,6 +1000,13 @@ def main():
                 install_native(n, index[0], index[1])
             else:
                 install(n)
+    elif c == "add-termux":
+        if len(rest) != 1:
+            die("usage: add-termux <termux-package>")
+        os.makedirs(LIBS, exist_ok=True)
+        text, repo = termux_index()
+        idx = parse_index(text)
+        install_native(rest[0], idx, repo, dynamic_spec(rest[0], idx))
     elif c == "clone":
         cmd_clone(rest)
     elif c == "get":

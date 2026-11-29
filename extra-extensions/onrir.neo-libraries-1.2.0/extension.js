@@ -283,7 +283,10 @@ class IncludeActions {
             if (!s || seen.has(s.header)) continue;
             seen.add(s.header);
             let title; let command;
-            if (s.kind === 'known') {
+            if (s.kind === 'termux') {
+                title = 'Install ' + s.pkg + ' (Termux package with ' + s.header + ')';
+                command = { command: 'neoLibraries.installTermux', title, arguments: [s.pkg, doc.uri.toString(), s.header] };
+            } else if (s.kind === 'known') {
                 title = 'Install ' + s.lib + ' (C++ Libraries)';
                 command = { command: 'neoLibraries.installForInclude', title, arguments: [s.lib, doc.uri.toString(), s.header] };
             } else {
@@ -299,13 +302,146 @@ class IncludeActions {
     }
 }
 
+// ---- Own #include check, independent of clangd ---------------------------------------------------------------
+// Reads the #include lines itself. A header of a known library whose library is not installed gets an underline
+// ("C++ Libraries" source) and, once per library per session, a pop-up: Install / Not now / Never.
+
+const SOURCE = 'C++ Libraries';
+
+/** Where a header could already be: next to the file, in the project, in -I paths of compile_flags.txt, in the compiler's include folder. */
+function systemIncludeDirs() {
+    const dirs = new Set(['/usr/include', '/usr/local/include']);
+    if (process.env.PREFIX) dirs.add(path.join(process.env.PREFIX, 'include'));
+    for (const d of String(process.env.PATH || '').split(path.delimiter)) {
+        if (!d) continue;
+        try { if (fs.existsSync(path.join(d, 'clang++')) || fs.existsSync(path.join(d, 'clang'))) dirs.add(path.join(path.dirname(d), 'include')); } catch (_) { /* skip */ }
+    }
+    return Array.from(dirs);
+}
+
+function headerPresent(uri) {
+    const dir = folderFor(uri);
+    const bases = new Set([path.dirname(uri.fsPath), dir, path.join(dir, 'include'), path.join(dir, 'src'), path.join(dir, 'third_party'), path.join(dir, 'vendor'), path.join(dir, 'libs'), ...systemIncludeDirs()]);
+    for (const f of ['compile_flags.txt']) {
+        try {
+            for (const l of fs.readFileSync(path.join(dir, f), 'utf8').split(/\r?\n/)) {
+                const m = /^-I\s*(.+)$/.exec(l.trim());
+                if (m) bases.add(path.isAbsolute(m[1]) ? m[1] : path.join(dir, m[1]));
+            }
+        } catch (_) { /* no flags file */ }
+    }
+    return (header) => {
+        for (const b of bases) { try { if (fs.existsSync(path.join(b, header))) return true; } catch (_) { /* skip */ } }
+        return false;
+    };
+}
+const NEVER_KEY = 'neoLibraries.never';
+
+function askOn() {
+    try { return vscode.workspace.getConfiguration('neoLibraries').get('askToInstall', true) !== false; } catch (_) { return true; }
+}
+
+class IncludeWatcher {
+    constructor(context, provider) {
+        this.context = context;
+        this.provider = provider;
+        this.diags = vscode.languages.createDiagnosticCollection('neoLibrariesIncludes');
+        this.asked = new Set(); // libraries already asked about in this session
+        this.timers = new Map();
+        this.busy = false;
+    }
+
+    never() {
+        const v = this.context.globalState.get(NEVER_KEY, []);
+        return new Set(Array.isArray(v) ? v : []);
+    }
+
+    schedule(doc) {
+        if (!doc || !['c', 'cpp'].includes(doc.languageId) || doc.uri.scheme !== 'file') return;
+        const key = doc.uri.toString();
+        clearTimeout(this.timers.get(key));
+        this.timers.set(key, setTimeout(() => { this.timers.delete(key); this.scan(doc).catch(() => {}); }, 700));
+    }
+
+    /** Pure part: which includes of this text need a library that is not installed. */
+    static missing(text, installed, never, present) {
+        const out = [];
+        const lines = String(text || '').split(/\r?\n/);
+        for (let i = 0; i < lines.length && i < 2000; i++) {
+            const p = inc.parseInclude(lines[i]);
+            if (!p || !p.angle) continue; // "quotes" are the project's own files
+            if (inc.isStandard(p.header)) continue;
+            let lib = inc.libForHeader(p.header);
+            let pkg = null;
+            if (!lib) { pkg = inc.termuxPkgForHeader(p.header); lib = pkg; }
+            if (!lib || installed.has(lib) || never.has(lib)) continue;
+            if (present && present(p.header)) continue; // the file is already there (project, flags or system)
+            out.push({ line: i, header: p.header, lib, pkg, col: lines[i].indexOf(p.header) });
+        }
+        return out;
+    }
+
+    async scan(doc) {
+        if (doc.isClosed) return;
+        if (!askOn()) { this.diags.delete(doc.uri); return; }
+        if (!this.provider.status) await this.provider.refresh();
+        const st = this.provider.status;
+        if (!st || !Array.isArray(st.installed)) return; // neolib not reachable: say nothing rather than guess
+        const installed = new Set(st.installed.map((i) => i.name));
+        const found = IncludeWatcher.missing(doc.getText(), installed, this.never(), headerPresent(doc.uri));
+        this.diags.set(doc.uri, found.map((f) => {
+            const col = Math.max(0, f.col);
+            const d = new vscode.Diagnostic(new vscode.Range(f.line, col, f.line, col + f.header.length),
+                "'" + f.header + "' file not found: the library " + f.lib + " is not installed. Use Quick Fix to install it.", vscode.DiagnosticSeverity.Warning);
+            d.source = SOURCE;
+            return d;
+        }));
+        for (const f of found) {
+            if (this.asked.has(f.lib) || this.busy) continue;
+            this.asked.add(f.lib);
+            this.ask(doc, f);
+            break; // one pop-up at a time; the next library is asked on the next scan
+        }
+    }
+
+    async ask(doc, f) {
+        this.busy = true;
+        let pick;
+        try {
+            pick = await vscode.window.showInformationMessage(
+                'Your code includes <' + f.header + '>. Install the library ' + f.lib + '?', 'Install', 'Not now', 'Never');
+        } finally { this.busy = false; }
+        if (pick === 'Install') {
+            if (f.pkg) await installTermux(this.provider, f.pkg, doc.uri.toString(), f.header);
+            else await installForInclude(this.provider, f.lib, doc.uri.toString(), f.header);
+            await this.provider.refresh();
+            this.schedule(doc);
+        } else if (pick === 'Never') {
+            const n = this.never(); n.add(f.lib);
+            await this.context.globalState.update(NEVER_KEY, Array.from(n));
+            this.schedule(doc);
+        }
+    }
+
+    scanAll() {
+        for (const e of vscode.window.visibleTextEditors || []) this.schedule(e.document);
+    }
+
+    async resetNever() {
+        await this.context.globalState.update(NEVER_KEY, []);
+        this.asked.clear();
+        this.scanAll();
+        vscode.window.showInformationMessage('C++ Libraries will ask again.');
+    }
+}
+
 function folderFor(uri) {
     const wf = vscode.workspace.getWorkspaceFolder && vscode.workspace.getWorkspaceFolder(uri);
     return wf ? wf.uri.fsPath : path.dirname(uri.fsPath);
 }
 
 function stillMissing(uri, header) {
-    return vscode.languages.getDiagnostics(uri).some((d) => inc.NOT_FOUND.test(d.message) && d.message.includes(header));
+    return vscode.languages.getDiagnostics(uri).some((d) => d.source !== SOURCE && inc.NOT_FOUND.test(d.message) && d.message.includes(header));
 }
 
 /** Waits up to about 10 seconds for clangd to re-read the folder, then says plainly whether it now finds the header. */
@@ -381,19 +517,46 @@ async function installForInclude(provider, lib, uriString, header) {
     return setUpFolder(provider, lib, uri, header);
 }
 
+/** Installs one Termux package picked from the header table. The name is checked here against the table and in neolib against the live index. */
+async function installTermux(provider, pkg, uriString, header) {
+    if (!/^[a-z0-9][a-z0-9+.-]{0,60}$/.test(String(pkg || '')) || inc.termuxPkgForHeader(String(header || '')) !== pkg) return;
+    const uri = vscode.Uri.parse(uriString);
+    await provider.refresh();
+    const have = () => new Set(((provider.status && provider.status.installed) || []).map((i) => i.name));
+    if (!have().has(pkg)) {
+        await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Installing ' + pkg + '...' },
+            () => provider.job('install', pkg, '', ['add-termux', pkg], null));
+        if (!have().has(pkg)) {
+            vscode.window.showErrorMessage('Could not install ' + pkg + '. The reason is in "Recent operations" of the C++ Libraries view.');
+            return;
+        }
+    }
+    return setUpFolder(provider, pkg, uri, header);
+}
+
 function activate(context) {
+    inc.loadTable(fs, path);
     const provider = new LibrariesView(context);
+    const watcher = new IncludeWatcher(context, provider);
     context.subscriptions.push(
+        watcher.diags,
+        vscode.workspace.onDidOpenTextDocument((d) => watcher.schedule(d)),
+        vscode.workspace.onDidChangeTextDocument((e) => watcher.schedule(e.document)),
+        vscode.workspace.onDidCloseTextDocument((d) => watcher.diags.delete(d.uri)),
+        vscode.window.onDidChangeVisibleTextEditors(() => watcher.scanAll()),
+        vscode.commands.registerCommand('neoLibraries.resetNever', () => watcher.resetNever()),
         vscode.window.registerWebviewViewProvider('neoLibraries.view', provider, { webviewOptions: { retainContextWhenHidden: true } }),
         vscode.commands.registerCommand('neoLibraries.refresh', () => provider.refresh()),
         vscode.commands.registerCommand('neoLibraries.checkEnvironment', checkEnvironment),
         vscode.languages.registerCodeActionsProvider(['c', 'cpp'], new IncludeActions(), { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
+        vscode.commands.registerCommand('neoLibraries.installTermux', (pkg, uri, header) => installTermux(provider, pkg, uri, header)),
         vscode.commands.registerCommand('neoLibraries.installForInclude', (lib, uri, header) => installForInclude(provider, lib, uri, header)),
         vscode.commands.registerCommand('neoLibraries.openGithubForm', (header) => provider.openGithubForm(header)),
         { dispose: () => provider.runner.cancelAll() }
     );
+    setTimeout(() => { try { watcher.scanAll(); } catch (_) { /* optional */ } }, 1500);
 }
 
 function deactivate() { /* children are stopped by the dispose above */ }
 
-module.exports = { activate, deactivate, LibrariesView, IncludeActions, installForInclude };
+module.exports = { installTermux, IncludeWatcher, activate, deactivate, LibrariesView, IncludeActions, installForInclude };

@@ -47,6 +47,29 @@ function libForHeader(header) {
     return null;
 }
 
+// Header table built on a computer from the Termux "Contents" index (see headers.json "source"). Header -> the one
+// Termux package that holds it. A header held by several packages is not in the table: nothing is guessed.
+let TABLE = null;
+function loadTable(fsMod, pathMod) {
+    if (TABLE) return TABLE;
+    try { TABLE = JSON.parse(fsMod.readFileSync(pathMod.join(__dirname, 'headers.json'), 'utf8')); } catch (_) { TABLE = { exact: {}, dirs: {} }; }
+    return TABLE;
+}
+function setTable(t) { TABLE = t; }
+
+const PKG_OK = /^[a-z0-9][a-z0-9+.-]{0,60}$/;
+function termuxPkgForHeader(header) {
+    const t = TABLE || { exact: {}, dirs: {} };
+    const own = Object.prototype.hasOwnProperty;
+    let p = null;
+    if (own.call(t.exact, header)) p = t.exact[header];
+    else if (header.includes('/')) {
+        const k = header.split('/')[0] + '/';
+        if (own.call(t.dirs, k)) p = t.dirs[k];
+    }
+    return p && PKG_OK.test(p) ? p : null;
+}
+
 /** '#include <fmt/core.h>' -> { header: 'fmt/core.h', angle: true }. Null when the line is not an include. */
 function parseInclude(line) {
     const m = /^\s*#\s*include\s*(?:<([^>\n]+)>|"([^"\n]+)")/.exec(String(line || ''));
@@ -73,6 +96,8 @@ function suggestionFor(message, line) {
     if (lib) return { kind: 'known', lib, header: inc.header };
     if (!inc.angle) return null; // "local.h": a project file, never a library
     if (isStandard(inc.header)) return null;
+    const pkg = termuxPkgForHeader(inc.header);
+    if (pkg) return { kind: 'termux', pkg, header: inc.header };
     if (!inc.header.includes('/') && !/\.(h|hpp|hh|hxx)$/.test(inc.header)) return null;
     return { kind: 'unknown', header: inc.header };
 }
@@ -94,4 +119,4 @@ function missingLines(fileText, wanted) {
     return wanted.filter((l) => !have.has(l));
 }
 
-module.exports = { MAP, libForHeader, parseInclude, suggestionFor, isStandard, projectState, missingLines, NOT_FOUND };
+module.exports = { loadTable, setTable, termuxPkgForHeader, MAP, libForHeader, parseInclude, suggestionFor, isStandard, projectState, missingLines, NOT_FOUND };
