@@ -1057,12 +1057,69 @@ class ToolchainManager(internal val context: Context) {
             } catch (e: Exception) {
                 Logger.w(tag, "Could not refresh the toolchain environment: ${e.message}")
             }
+            try {
+                refreshFromBundledZipSync()
+            } catch (e: Exception) {
+                Logger.w(tag, "Could not refresh a toolchain from the ZIP inside the APK: ${e.message}")
+            }
         }
     }
 
     private fun reclaimInterruptedInstallsSync() = uninstaller.reclaimInterruptedInstallsSync()
 
     private fun removeRetiredToolchainsSync() = uninstaller.removeRetiredToolchainsSync()
+
+    /**
+     * VSCodroid Neo: an APK update does not touch a toolchain that is already unpacked, so a newer APK
+     * that adds programs to the ZIP inside it (cmake and ninja in build 7) left the old install without
+     * them. For an installed toolchain whose bundled ZIP lists a binary or library the install lacks,
+     * run the normal offline install again; it replaces the old install. Tried once per ZIP contents,
+     * so a failure does not copy 90 MB on every launch.
+     */
+    private fun refreshFromBundledZipSync() {
+        val installed = synchronized(stateLock) { readState() }
+        val prefs = context.getSharedPreferences("neo_toolchain_refresh", Context.MODE_PRIVATE)
+        for (i in 0 until installed.length()) {
+            val entry = installed.optJSONObject(i) ?: continue
+            val packName = "toolchain_" + entry.optString("name", "")
+            if (ToolchainRegistry.find(packName) == null) continue
+            if (!httpDownloader.hasBundledZip(packName)) continue
+            val bundled = readBundledManifest(packName) ?: continue
+            val missing = missingEntries(bundled, entry, "binaries") + missingEntries(bundled, entry, "libs")
+            if (missing.isEmpty()) continue
+            val key = packName + ":" + missing.sorted().joinToString(",").hashCode()
+            if (prefs.getBoolean(key, false)) continue
+            prefs.edit().putBoolean(key, true).apply()
+            Logger.i(tag, "$packName lacks ${missing.size} entries the bundled ZIP has (${missing.take(3)}); installing it again")
+            install(packName)
+        }
+    }
+
+    private fun missingEntries(bundled: JSONObject, installed: JSONObject, field: String): List<String> {
+        val have = HashSet<String>()
+        installed.optJSONArray(field)?.let { for (k in 0 until it.length()) have.add(it.optString(k)) }
+        val want = bundled.optJSONArray(field) ?: return emptyList()
+        return (0 until want.length()).map { want.optString(it) }.filter { it.isNotEmpty() && it !in have }
+    }
+
+    /** The manifest is the first entry of the ZIP, so only its start is read. */
+    private fun readBundledManifest(packName: String): JSONObject? = try {
+        context.assets.open(httpDownloader.bundledZipPath(packName)).use { raw ->
+            java.util.zip.ZipInputStream(raw).use { zip ->
+                var found: JSONObject? = null
+                var n = 0
+                while (found == null && n < 6) {
+                    val e = zip.nextEntry ?: break
+                    n++
+                    if (e.name == "$packName.json") found = JSONObject(zip.readBytes().toString(Charsets.UTF_8))
+                }
+                found
+            }
+        }
+    } catch (e: Exception) {
+        Logger.w(tag, "Could not read the manifest inside the bundled ZIP of $packName: ${e.message}")
+        null
+    }
 
     private fun repairInstalledToolchainsSync() = synchronized(stateLock) {
         val state = readState()
