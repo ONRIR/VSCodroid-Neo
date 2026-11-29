@@ -1,0 +1,26 @@
+* { box-sizing: border-box; }
+html, body { max-width: 100%; overflow-x: hidden; }
+body { padding: 8px 10px 24px; font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); }
+h2 { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; margin: 18px 0 6px; color: var(--vscode-descriptionForeground); }
+.row { border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, #444)); border-radius: 6px; padding: 8px 10px; margin: 6px 0; }
+.top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.name { font-weight: 600; flex: 1 1 auto; min-width: 90px; word-break: break-all; }
+.badge { font-size: 10px; padding: 1px 6px; border-radius: 8px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+.sub { color: var(--vscode-descriptionForeground); font-size: 12px; margin-top: 3px; word-break: break-word; }
+.mono { font-family: var(--vscode-editor-font-family, monospace); }
+button { min-height: 36px; min-width: 64px; padding: 4px 12px; border: 1px solid transparent; border-radius: 4px; font: inherit; cursor: pointer; color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+button.secondary { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
+button.danger { background: var(--vscode-errorForeground); color: var(--vscode-editor-background); }
+button:disabled { opacity: .45; cursor: default; }
+input { width: 100%; box-sizing: border-box; min-height: 36px; margin: 3px 0; padding: 4px 8px; font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, #555); border-radius: 4px; }
+label { display: block; font-size: 12px; margin-top: 6px; color: var(--vscode-descriptionForeground); }
+.bar { height: 8px; border-radius: 4px; margin: 6px 0; background: var(--vscode-widget-border, #555); position: relative; overflow: hidden; }
+.bar > i { position: absolute; top: 0; bottom: 0; left: 0; background: var(--vscode-progressBar-background, #0e70c0); }
+.bar.spin > i { width: 30%; animation: slide 1.2s linear infinite; }
+@keyframes slide { from { left: -30%; } to { left: 100%; } }
+.msg { border-left: 4px solid var(--vscode-testing-iconPassed, #3a3); padding: 6px 8px; margin: 6px 0; background: var(--vscode-textBlockQuote-background); }
+.msg.err { border-left-color: var(--vscode-errorForeground); }
+details summary { cursor: pointer; color: var(--vscode-textLink-foreground); margin-top: 4px; min-height: 28px; }
+pre { white-space: pre-wrap; word-break: break-word; font-size: 11px; max-height: 220px; overflow: auto; margin: 4px 0 0; }
+.note { color: var(--vscode-descriptionForeground); font-size: 12px; margin: 4px 0; }
+.actions { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }

@@ -13,6 +13,7 @@ Run it as:  python3 ~/.vscodroid/neolib.py <command>
                        commit and the archive sha256 in ~/libs/neo-libraries.lock
   restore              install what neo-libraries.lock lists and is missing
   installed            what is in ~/libs
+  status               the same and more as one JSON document (used by the C++ Libraries screen)
   flags [name ...]     compiler flags for the installed libraries (all if no name)
   init                 write compile_flags.txt here, so clangd finds the headers
   init --cmake         also write a CMakeLists.txt here (kept if one exists), for cmake -G Ninja
@@ -137,6 +138,14 @@ def die(msg, code=1):
     sys.exit(code)
 
 
+PROGRESS = bool(os.environ.get("NEOLIB_PROGRESS"))
+
+
+def progress(url, got, total):
+    """One machine-readable line for a screen that shows a progress bar (NEOLIB_PROGRESS=1)."""
+    print("@@progress\t%s\t%d\t%d" % (url.rsplit("/", 1)[-1][:60], got, total), flush=True)
+
+
 def free_bytes(path):
     while path and not os.path.exists(path):
         path = os.path.dirname(path)
@@ -206,6 +215,7 @@ def fetch(url, expected=None):
                 total = 0
             if total:
                 need_space(CACHE, total * 3 + 16 * 1048576, "downloading " + url.rsplit("/", 1)[-1])
+            last = 0.0
             while True:
                 chunk = r.read(65536)
                 if not chunk:
@@ -213,6 +223,11 @@ def fetch(url, expected=None):
                 h.update(chunk)
                 out.write(chunk)
                 size += len(chunk)
+                if PROGRESS and time.time() - last > 0.25:
+                    last = time.time()
+                    progress(url, size, total)
+            if PROGRESS:
+                progress(url, size, total)
             if total and size != total:
                 raise IOError("connection closed early (%d of %d bytes)" % (size, total))
         digest = h.hexdigest()
@@ -824,6 +839,40 @@ def cmd_restore():
             print("%s: cannot restore (unknown source)" % name)
 
 
+def dir_bytes(path):
+    total = files = 0
+    for root, _d, names in os.walk(path):
+        for n in names:
+            try:
+                total += os.path.getsize(os.path.join(root, n))
+                files += 1
+            except OSError:
+                pass
+    return total, files
+
+
+def cmd_status():
+    """Everything a screen needs in one JSON document. Read-only."""
+    lock = lock_read()["libs"]
+    available = [{"name": n, "kind": "header-only", "about": CATALOG[n]["about"]} for n in sorted(CATALOG)]
+    available += [{"name": n, "kind": "native", "about": NATIVE[n]["about"]} for n in sorted(NATIVE)]
+    installed = []
+    for n in installed_names():
+        m = read_meta(n) or {}
+        e = lock.get(n, {})
+        installed.append({"name": n, "about": m.get("about", ""), "verified": m.get("verified", False),
+                          "source": e.get("source", "unknown"), "version": e.get("version", ""),
+                          "commit": m.get("commit") or e.get("commit", ""),
+                          "archive_sha256": m.get("archive_sha256") or e.get("archive_sha256", ""),
+                          "in_lock": n in lock})
+    cache_bytes, cache_files = dir_bytes(CACHE) if os.path.isdir(CACHE) else (0, 0)
+    base = LIBS if os.path.isdir(LIBS) else HOME
+    print(json.dumps({"libs_dir": LIBS, "available": available, "installed": installed,
+                      "lock": [{"name": n, **e} for n, e in sorted(lock.items())],
+                      "cache": {"dir": CACHE, "bytes": cache_bytes, "files": cache_files},
+                      "free_bytes": free_bytes(base)}))
+
+
 def cmd_installed():
     names = installed_names()
     if not names:
@@ -914,6 +963,8 @@ def main():
         cmd_get(rest)
     elif c == "restore":
         cmd_restore()
+    elif c == "status":
+        cmd_status()
     elif c == "installed":
         cmd_installed()
     elif c == "flags":

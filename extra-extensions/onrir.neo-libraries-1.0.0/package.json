@@ -1,0 +1,50 @@
+{
+  "name": "neo-libraries",
+  "displayName": "VSCodroid Neo C++ Libraries",
+  "description": "A small screen for the neolib library manager: install, remove and restore C++ libraries without the terminal.",
+  "version": "1.0.0",
+  "publisher": "onrir",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onView:neoLibraries.view",
+    "onCommand:neoLibraries.checkEnvironment",
+    "onCommand:neoLibraries.refresh"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "neoLibraries",
+          "title": "C++ Libraries",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "neoLibraries": [
+        {
+          "type": "webview",
+          "id": "neoLibraries.view",
+          "name": "C++ Libraries"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "neoLibraries.refresh",
+        "title": "C++ Libraries: Refresh"
+      },
+      {
+        "command": "neoLibraries.checkEnvironment",
+        "title": "C++ Libraries: Check environment"
+      }
+    ]
+  }
+}
