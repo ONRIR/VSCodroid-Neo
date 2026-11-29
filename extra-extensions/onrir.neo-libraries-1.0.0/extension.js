@@ -12,15 +12,54 @@ const URL_RE = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?(\.git)
 const TAG_RE = /^[A-Za-z0-9_][A-Za-z0-9_./-]*$/;
 const SHA_RE = /^[0-9a-f]{40}$/;
 
+function journalFile() {
+    return path.join(process.env.HOME || '/tmp', '.vscodroid', 'neo-libraries-history.json');
+}
+
+const JOURNAL_MAX = 20;
+
 class LibrariesView {
     constructor(context) {
         this.context = context;
         this.runner = new Runner(process.env);
         this.view = null;
-        this.progress = {}; // name -> { op, bytes, total }
-        this.results = [];  // newest first, { ok, title, log }
+        this.progress = {}; // name -> { op, bytes, total }, memory only: a restart never shows a running job
         this.status = null;
         this.restoring = false;
+        this.journal = this.loadJournal();
+    }
+
+    /** Past operations survive a restart. One that was still "running" when the app closed is shown as interrupted. */
+    loadJournal() {
+        let list = [];
+        try {
+            const saved = JSON.parse(fs.readFileSync(journalFile(), 'utf8'));
+            if (Array.isArray(saved)) list = saved.filter((e) => e && typeof e === 'object');
+        } catch (_) { list = []; }
+        let changed = false;
+        for (const e of list) {
+            if (e && e.state === 'running') {
+                e.state = 'interrupted';
+                e.reason = 'The app closed before this finished';
+                changed = true;
+            }
+        }
+        this.journal = list;
+        if (changed) this.saveJournal();
+        return list;
+    }
+
+    saveJournal() {
+        this.journal = this.journal.slice(0, JOURNAL_MAX);
+        // A file, written at once and renamed into place: the app can be killed at any moment, and
+        // the editor's own settings store is only flushed later.
+        try {
+            const file = journalFile();
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            const tmp = file + '.tmp';
+            fs.writeFileSync(tmp, JSON.stringify(this.journal));
+            fs.renameSync(tmp, file);
+        } catch (_) { /* a failed save must not break an install */ }
     }
 
     resolveWebviewView(view) {
@@ -50,7 +89,14 @@ class LibrariesView {
     }
 
     push() {
-        this.post({ type: 'state', status: this.status, progress: JSON.parse(JSON.stringify(this.progress)), results: this.results.slice(0, 5), restoring: this.restoring });
+        const have = new Set(((this.status && this.status.installed) || []).map((i) => i.name));
+        const history = this.journal.filter((e) => e.state !== 'running').slice(0, 8).map((e) => {
+            const out = Object.assign({}, e);
+            // an interrupted install may still have finished; say what is on disk now
+            if (e.state === 'interrupted' && e.lib && e.op === 'install') out.present = have.has(e.lib);
+            return out;
+        });
+        this.post({ type: 'state', status: this.status, progress: JSON.parse(JSON.stringify(this.progress)), history, restoring: this.restoring });
     }
 
     async refresh() {
@@ -58,31 +104,48 @@ class LibrariesView {
         this.push();
     }
 
-    addResult(ok, title, log) {
-        this.results.unshift({ ok, title, log: (log || []).slice(-80).join('\n') });
-        this.results = this.results.slice(0, 10);
+    what(e) {
+        return (e.lib || 'libraries') + (e.tag ? ' (' + e.tag + ')' : '');
     }
 
-    async job(name, op, title, args) {
-        if (this.restoring || this.runner.busy(name)) {
-            this.addResult(false, title + ': already running', []);
+    /** Start a journal entry. `retry` is the validated request that can be sent again. */
+    begin(op, lib, tag, retry) {
+        const e = { id: Date.now() + '-' + Math.random().toString(36).slice(2, 7), ts: Date.now(), op, lib, tag: tag || '', state: 'running', reason: '', log: '', retry };
+        this.journal.unshift(e);
+        this.saveJournal();
+        return e;
+    }
+
+    end(e, state, reason, log) {
+        e.state = state;
+        e.reason = reason || '';
+        e.log = (log || []).slice(-80).join('\n');
+        e.ts = Date.now();
+        this.saveJournal();
+    }
+
+    async job(op, lib, tag, args, retry) {
+        if (this.restoring || this.runner.busy(lib)) {
+            const e = this.begin(op, lib, tag, retry);
+            this.end(e, 'failed', 'Already running for this library', []);
             this.push();
             return;
         }
-        this.progress[name] = { op, bytes: 0, total: 0 };
+        const e = this.begin(op, lib, tag, retry);
+        this.progress[lib] = { op, bytes: 0, total: 0 };
         this.push();
         let lastPush = 0;
         const r = await this.runner.run(args, {
-            name,
+            name: lib,
             onProgress: (p) => {
-                this.progress[name] = { op, bytes: p.bytes, total: p.total, file: p.file };
+                this.progress[lib] = { op, bytes: p.bytes, total: p.total, file: p.file };
                 if (Date.now() - lastPush > 250) { lastPush = Date.now(); this.push(); }
             }
         });
-        delete this.progress[name];
-        if (r.cancelled) this.addResult(false, title + ': cancelled. Nothing was kept.', r.log);
-        else if (r.code === 0) this.addResult(true, title + ': done', r.log);
-        else this.addResult(false, title + ' failed: ' + friendly(r), r.log);
+        delete this.progress[lib];
+        if (r.cancelled) this.end(e, 'cancelled', 'Cancelled by you. Nothing was kept.', r.log);
+        else if (r.code === 0) this.end(e, 'done', '', r.log);
+        else this.end(e, 'failed', friendly(r), r.log);
         await this.refresh();
     }
 
@@ -94,10 +157,10 @@ class LibrariesView {
                 return this.refresh();
             case 'install':
                 if (!NAME_RE.test(String(m.name || ''))) return;
-                return this.job(m.name, 'install', 'Install ' + m.name, ['add', m.name]);
+                return this.job('install', m.name, '', ['add', m.name], { type: 'install', name: m.name });
             case 'remove':
                 if (!NAME_RE.test(String(m.name || ''))) return;
-                return this.job(m.name, 'remove', 'Remove ' + m.name, ['remove', m.name]);
+                return this.job('remove', m.name, '', ['remove', m.name], null);
             case 'github': {
                 const url = String(m.url || '').trim();
                 const tag = String(m.tag || '').trim();
@@ -106,33 +169,38 @@ class LibrariesView {
                 if (!!tag === !!commit) return this.bad('Give a tag or a full commit id, not both and not neither');
                 if (tag && (!TAG_RE.test(tag))) return this.bad('That tag has characters that are not allowed');
                 if (commit && !SHA_RE.test(commit)) return this.bad('A commit must be the full 40 characters, lowercase');
-                let name = String(m.name || '').trim() || url.replace(/\.git\/?$/, '').replace(/\/$/, '').split('/').pop();
+                const name = String(m.name || '').trim() || url.replace(/\.git\/?$/, '').replace(/\/$/, '').split('/').pop();
                 if (!NAME_RE.test(name)) return this.bad('That name has characters that are not allowed');
                 const args = ['get', url, name, tag ? '--tag' : '--commit', tag || commit];
-                return this.job(name, 'install', 'Get ' + name + ' ' + (tag || commit.slice(0, 12)), args);
+                return this.job('install', name, tag || commit.slice(0, 12), args, { type: 'github', url, tag, commit, name });
             }
-            case 'restore':
+            case 'restore': {
                 if (this.runner.anyBusy() || this.restoring) return this.bad('Wait for the running installs to finish first');
                 this.restoring = true;
+                const e = this.begin('restore', '', '', null);
                 this.push();
-                {
-                    const r = await this.runner.run(['restore'], { name: '@restore', onProgress: (p) => { this.progress['@restore'] = { op: 'restore', bytes: p.bytes, total: p.total, file: p.file }; this.push(); } });
-                    delete this.progress['@restore'];
-                    this.restoring = false;
-                    if (r.cancelled) this.addResult(false, 'Restore cancelled. Libraries already finished stay installed.', r.log);
-                    else if (r.code === 0) this.addResult(true, 'Restore finished', r.log);
-                    else this.addResult(false, 'Restore failed: ' + friendly(r), r.log);
-                    return this.refresh();
-                }
+                const r = await this.runner.run(['restore'], { name: '@restore', onProgress: (p) => { this.progress['@restore'] = { op: 'restore', bytes: p.bytes, total: p.total, file: p.file }; this.push(); } });
+                delete this.progress['@restore'];
+                this.restoring = false;
+                if (r.cancelled) this.end(e, 'cancelled', 'Cancelled by you. Libraries already finished stay installed.', r.log);
+                else if (r.code === 0) this.end(e, 'done', '', r.log);
+                else this.end(e, 'failed', friendly(r), r.log);
+                return this.refresh();
+            }
             case 'cancel':
                 if (typeof m.name === 'string') this.runner.cancel(m.name);
                 return;
+            case 'clearHistory':
+                this.journal = this.journal.filter((e) => e.state === 'running');
+                this.saveJournal();
+                return this.push();
             default:
         }
     }
 
     bad(text) {
-        this.addResult(false, text, []);
+        const e = this.begin('input', '', '', null);
+        this.end(e, 'failed', text, []);
         this.push();
     }
 }

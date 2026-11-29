@@ -2,9 +2,27 @@
     'use strict';
     const api = acquireVsCodeApi();
     const app = document.getElementById('app');
-    let state = { status: null, progress: {}, results: [], restoring: false };
+    let state = { status: null, progress: {}, history: [], restoring: false };
     let confirming = null;
-    const form = { url: '', tag: '', commit: '', name: '' };
+    const form = { url: '', tag: '', commit: '', name: '', search: '' };
+
+    // What each library needs, for display only. Checked by compiling the pinned headers with g++ 11
+    // (C++ standard) and from the Termux package list (extra packages neolib also downloads).
+    const INFO = {
+        'argparse': { kind: 'Header-only', std: 'C++17 or newer', needs: 'nothing else' },
+        'cli11': { kind: 'Header-only', std: 'C++11 or newer', needs: 'nothing else' },
+        'cpp-httplib': { kind: 'Header-only', std: 'C++11 or newer', needs: 'plain http only; https needs OpenSSL, not included' },
+        'cxxopts': { kind: 'Header-only', std: 'C++11 or newer', needs: 'nothing else' },
+        'fmt': { kind: 'Header-only', std: 'C++11 or newer', needs: 'nothing else' },
+        'nlohmann-json': { kind: 'Header-only', std: 'C++11 or newer', needs: 'nothing else' },
+        'spdlog': { kind: 'Header-only', std: 'C++11 or newer', needs: 'nothing else' },
+        'eigen': { kind: 'Header-only', std: 'C++14 or newer', needs: 'nothing else' },
+        'boost': { kind: 'Headers + compiled parts', std: 'depends on the Boost part you use', needs: 'also downloads libandroid-wordexp; compiled parts need -lboost_...' },
+        'libpng': { kind: 'Compiled C library', std: 'C library, any C++ standard', needs: 'zlib (already in the app); link -lpng16' },
+        'libjpeg-turbo': { kind: 'Compiled C library', std: 'C library, any C++ standard', needs: 'nothing else; link -ljpeg' },
+        'freetype': { kind: 'Compiled C library', std: 'C library, any C++ standard', needs: 'also downloads brotli and libpng; link -lfreetype' },
+        'libsodium': { kind: 'Compiled C library', std: 'C library, any C++ standard', needs: 'nothing else; link -lsodium' }
+    };
 
     function el(tag, props, ...kids) {
         const e = document.createElement(tag);
@@ -34,7 +52,7 @@
             el('div', { class: 'top' }, el('span', { class: 'name', text: label + ' ' + (name === '@restore' ? 'from lock' : name) }),
                 btn('Cancel', () => send({ type: 'cancel', name }), 'secondary')),
             bar,
-            el('div', { class: 'sub', text: p.bytes ? mb(p.bytes) + (known ? ' of ' + mb(p.total) : ' downloaded') + (p.file ? ' (' + p.file.slice(0, 24) + ')' : '') : 'working...' }));
+            el('div', { class: 'sub', text: p.bytes ? (known ? (p.bytes / 1048576).toFixed(1) + ' / ' + mb(p.total) + ', ' + Math.min(100, Math.round(100 * p.bytes / p.total)) + '%' : mb(p.bytes) + ' downloaded (size not announced)') + (p.file ? ' (' + p.file.slice(0, 24) + ')' : '') : 'working...' }));
     }
 
     function render() {
@@ -53,12 +71,29 @@
             kids.push(el('h2', { text: 'Working' }));
             for (const n of names) kids.push(progressRow(n, state.progress[n]));
         }
-        if (state.results.length) {
-            kids.push(el('h2', { text: 'Messages' }));
-            for (const r of state.results) {
-                kids.push(el('div', { class: 'msg' + (r.ok ? '' : ' err') }, el('div', { text: r.title }),
-                    r.log ? el('details', null, el('summary', { text: 'Technical details' }), el('pre', { class: 'mono', text: r.log })) : null));
+        if (state.history.length) {
+            kids.push(el('h2', { text: 'Recent operations' }));
+            for (const e of state.history) {
+                const busy = !!state.progress[e.lib] || state.restoring;
+                const what = (e.lib || 'libraries') + (e.tag ? ' (' + e.tag + ')' : '');
+                const verb = e.op === 'remove' ? 'remove' : e.op === 'restore' ? 'restore' : 'install';
+                let text;
+                if (e.state === 'done') text = e.op === 'remove' ? 'Removed ' + what : e.op === 'restore' ? 'Restore finished' : 'Installed ' + what;
+                else if (e.state === 'cancelled') text = e.op === 'restore' ? 'Restore was cancelled' : 'Install of ' + what + ' was cancelled. Nothing was kept.';
+                else if (e.state === 'interrupted') text = (e.op === 'restore' ? 'Restore' : 'Install of ' + what) + ' was interrupted because the app closed. ' + (e.present ? 'The library is installed now.' : (e.op === 'install' ? 'It is not installed. Try again.' : 'Check the lists below.'));
+                else text = e.op === 'input' ? e.reason : 'Could not ' + verb + ' ' + what + ': ' + (e.reason || 'unknown error');
+                const label = { done: 'Done', failed: 'Failed', cancelled: 'Cancelled', interrupted: 'Needs retry' }[e.state] || e.state;
+                const when = new Date(e.ts).toLocaleString([], { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' });
+                const row = el('div', { class: 'msg' + (e.state === 'done' ? '' : ' err') },
+                    el('div', { class: 'top' }, el('span', { class: 'badge', text: label }), el('span', { class: 'sub', text: when })),
+                    el('div', { text }),
+                    e.log ? el('details', null, el('summary', { text: 'Technical details' }), el('pre', { class: 'mono', text: e.log })) : null);
+                if (e.retry && !e.present && e.state !== 'done' && e.op !== 'input') {
+                    row.append(el('div', { class: 'actions' }, btn('Retry', () => send(e.retry), 'secondary', busy)));
+                }
+                kids.push(row);
             }
+            kids.push(el('div', { class: 'actions' }, btn('Clear history', () => send({ type: 'clearHistory' }), 'secondary')));
         }
         if (s && !s.error) {
             const installedNames = new Set(s.installed.map((i) => i.name));
@@ -66,11 +101,13 @@
             if (!s.installed.length) kids.push(el('div', { class: 'note', text: 'Nothing installed yet.' }));
             for (const i of s.installed) {
                 const busy = !!state.progress[i.name] || state.restoring;
+                const info = INFO[i.name];
                 const sub = [i.version, i.commit ? 'commit ' + i.commit.slice(0, 12) : '', i.source === 'unknown' ? 'installed before the lock file' : i.source].filter(Boolean).join(' | ');
                 const row = el('div', { class: 'row' },
                     el('div', { class: 'top' }, el('span', { class: 'name', text: i.name }),
                         i.verified === 'archive-sha256' ? el('span', { class: 'badge', text: 'sha256 recorded' }) : i.verified ? el('span', { class: 'badge', text: 'verified' }) : el('span', { class: 'badge', text: 'not verified' })),
-                    el('div', { class: 'sub mono', text: sub }));
+                    el('div', { class: 'sub mono', text: sub }),
+                    info ? el('div', { class: 'sub', text: info.kind + ' | ' + info.std }) : null);
                 const actions = el('div', { class: 'actions' });
                 if (confirming === i.name) {
                     actions.append(btn('Yes, remove', () => { confirming = null; send({ type: 'remove', name: i.name }); }, 'danger', busy), btn('No', () => { confirming = null; render(); }, 'secondary'));
@@ -86,13 +123,23 @@
             }
 
             kids.push(el('h2', { text: 'Available' }));
-            for (const a of s.available) {
-                const have = installedNames.has(a.name);
+            kids.push(el('input', { id: 'f-search', type: 'search', value: form.search, placeholder: 'Search libraries', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false',
+                oninput: (e) => { form.search = e.target.value; render(); } }));
+            const q = form.search.trim().toLowerCase();
+            const list = s.available.filter((a) => !installedNames.has(a.name)).filter((a) => {
+                if (!q) return true;
+                const inf = INFO[a.name] || {};
+                return (a.name + ' ' + a.about + ' ' + (inf.kind || '') + ' ' + (inf.std || '') + ' ' + (inf.needs || '')).toLowerCase().includes(q);
+            });
+            if (!list.length) kids.push(el('div', { class: 'note', text: q ? 'Nothing matches "' + form.search + '".' : 'Everything in the list is installed.' }));
+            for (const a of list) {
                 const busy = !!state.progress[a.name] || state.restoring;
+                const inf = INFO[a.name] || { kind: a.kind === 'native' ? 'Compiled library' : 'Header-only', std: '', needs: '' };
                 kids.push(el('div', { class: 'row' },
-                    el('div', { class: 'top' }, el('span', { class: 'name', text: a.name }), el('span', { class: 'badge', text: a.kind })),
+                    el('div', { class: 'top' }, el('span', { class: 'name', text: a.name }), el('span', { class: 'badge', text: inf.kind })),
                     el('div', { class: 'sub', text: a.about }),
-                    el('div', { class: 'actions' }, btn(have ? 'Installed' : 'Install', () => send({ type: 'install', name: a.name }), '', have || busy))));
+                    inf.std ? el('div', { class: 'sub', text: 'Needs: ' + inf.std + '. ' + (inf.needs ? 'Also: ' + inf.needs + '.' : '') }) : null,
+                    el('div', { class: 'actions' }, btn('Install', () => send({ type: 'install', name: a.name }), '', busy))));
             }
 
             kids.push(el('h2', { text: 'From GitHub' }));
