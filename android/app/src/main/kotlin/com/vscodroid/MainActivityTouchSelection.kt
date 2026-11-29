@@ -24,7 +24,7 @@ internal fun MainActivity.injectTouchSelection() {
             if (window.__pocketTouchSelect) return;
             window.__pocketTouchSelect = true;
             var HOLD_MS = 450, MOVE_TOL = 8, DOUBLE_MS = 420, TAP_TOL = 28;
-            var EDGE = 40, EDGE_SPEED = 14, MIN_EDGE_SIZE = 104;
+            var EDGE = 40, EDGE_SPEED = 7, MIN_EDGE_SIZE = 104, EDGE_RAMP_MS = 600;
             var allowMenu = false;
             var lastType = '';
             var press = null;
@@ -264,12 +264,20 @@ internal fun MainActivity.injectTouchSelection() {
                 var sx = at.box.width < MIN_EDGE_SIZE ? 0 : edgeStep(sd.x, at.box.left, at.box.right);
                 var sy = at.box.height < MIN_EDGE_SIZE ? 0 : edgeStep(sd.y, at.box.top, at.box.bottom);
                 if (sx !== 0 || sy !== 0) {
+                    // Slow start: the scroll speeds up over the first 0.6 s the finger stays in the edge
+                    // zone, so a quick touch near the edge nudges instead of running to the top or bottom.
+                    var now = Date.now();
+                    if (!sd.edgeSince) sd.edgeSince = now;
+                    var k = 0.2 + 0.8 * Math.min(1, (now - sd.edgeSince) / EDGE_RAMP_MS);
+                    sx *= k; sy *= k;
                     sd.editor.dispatchEvent(new WheelEvent('wheel', {
                         deltaX: -sx, deltaY: -sy, deltaMode: 0, bubbles: false, cancelable: true,
                         clientX: at.x, clientY: at.y
                     }));
                     extend();
                     sd.frame = requestAnimationFrame(frame);
+                } else {
+                    sd.edgeSince = 0;
                 }
             }
             function follow(x, y) {
