@@ -97,7 +97,7 @@ internal fun MainActivity.showLicensesDialog() {
                 showLicenseTextsDialog()
             }
             .setNeutralButton(getString(R.string.licenses_source_code)) { _, _ ->
-                openInBrowser("https://github.com/rmyndharis/VSCodroid")
+                openInBrowser("https://github.com/ONRIR/VSCodroid-Neo")
             }
     )
 }

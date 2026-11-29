@@ -73,8 +73,8 @@
     ],
     "telemetryOptIn": false,
     "enableTelemetry": false,
-    "reportIssueUrl": "https://github.com/rmyndharis/VSCodroid/issues/new",
-    "licenseUrl": "https://github.com/rmyndharis/VSCodroid/blob/main/LICENSE",
-    "serverLicenseUrl": "https://github.com/rmyndharis/VSCodroid/blob/main/LICENSE"
+    "reportIssueUrl": "https://github.com/ONRIR/VSCodroid-Neo/issues/new",
+    "licenseUrl": "https://github.com/ONRIR/VSCodroid-Neo/blob/main/LICENSE",
+    "serverLicenseUrl": "https://github.com/ONRIR/VSCodroid-Neo/blob/main/LICENSE"
   }
 }
