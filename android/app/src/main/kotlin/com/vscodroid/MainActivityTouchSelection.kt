@@ -162,8 +162,11 @@ internal fun MainActivity.injectTouchSelection() {
                 if (held.length || keyboardUp()) return;
                 var els = document.querySelectorAll('.monaco-editor textarea.inputarea, .monaco-editor .native-edit-context');
                 for (var i = 0; i < els.length; i++) {
-                    held.push({ el: els[i], had: els[i].getAttribute('inputmode') });
+                    held.push({ el: els[i], had: els[i].getAttribute('inputmode'), pol: els[i].getAttribute('virtualkeyboardpolicy') });
                     els[i].setAttribute('inputmode', 'none');
+                    // The editor's edit context host ignores inputmode on some WebViews; this attribute
+                    // stops the keyboard coming up when the element is focused.
+                    els[i].setAttribute('virtualkeyboardpolicy', 'manual');
                 }
             }
             function releaseKeyboard() {
@@ -173,6 +176,8 @@ internal fun MainActivity.injectTouchSelection() {
                     for (var i = 0; i < held.length; i++) {
                         if (held[i].had === null) held[i].el.removeAttribute('inputmode');
                         else held[i].el.setAttribute('inputmode', held[i].had);
+                        if (held[i].pol === null) held[i].el.removeAttribute('virtualkeyboardpolicy');
+                        else held[i].el.setAttribute('virtualkeyboardpolicy', held[i].pol);
                     }
                     held = [];
                 }, 400);
