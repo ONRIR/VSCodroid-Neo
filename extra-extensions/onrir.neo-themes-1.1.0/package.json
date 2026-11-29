@@ -2,7 +2,7 @@
   "name": "neo-themes",
   "displayName": "VSCodroid Neo Themes",
   "description": "Neo Mono Black, Neo Graphite, Neo Clay, Neo Midnight and Neo Paper color themes, original work for VSCodroid Neo.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": "onrir",
   "license": "MIT",
   "engines": {
