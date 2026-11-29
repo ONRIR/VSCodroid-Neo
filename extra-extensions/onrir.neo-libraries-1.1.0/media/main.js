@@ -4,7 +4,7 @@
     const app = document.getElementById('app');
     let state = { status: null, progress: {}, history: [], restoring: false };
     let confirming = null;
-    const form = { url: '', tag: '', commit: '', name: '', search: '', historyOpen: true };
+    const form = { url: '', tag: '', commit: '', name: '', search: '', note: '', historyOpen: true };
 
     // What each library needs, for display only. Checked by compiling the pinned headers with g++ 11
     // (C++ standard) and from the Termux package list (extra packages neolib also downloads).
@@ -150,6 +150,7 @@
                 el('input', { id, value: form[key], placeholder: ph, autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', oninput: (e) => { form[key] = e.target.value; } })];
             const ghName = form.name || (form.url.replace(/\.git\/?$/, '').replace(/\/$/, '').split('/').pop() || 'name');
             const gh = el('div', { class: 'row' },
+                form.note ? el('div', { class: 'note', text: form.note }) : null,
                 ...field('f-url', 'Repository link', 'url', 'https://github.com/owner/repo'),
                 ...field('f-tag', 'Tag (for example v1.2.3)', 'tag', 'v1.2.3'),
                 ...field('f-commit', 'or full commit id (40 characters)', 'commit', ''),
@@ -187,6 +188,11 @@
     window.addEventListener('message', (ev) => {
         const m = ev.data;
         if (m && m.type === 'state') { state = m; render(); }
+        if (m && m.type === 'openGithub') {
+            form.url = ''; form.tag = ''; form.commit = ''; form.name = '';
+            form.note = m.header ? '"' + m.header + '" is not in the known list. Paste the repository link, then a tag or a full commit.' : '';
+            render(); const u = document.getElementById('f-url'); if (u) u.focus();
+        }
     });
     render();
     send({ type: 'ready' });

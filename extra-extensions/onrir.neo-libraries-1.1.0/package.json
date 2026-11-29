@@ -2,7 +2,7 @@
   "name": "neo-libraries",
   "displayName": "VSCodroid Neo C++ Libraries",
   "description": "A small screen for the neolib library manager: install, remove and restore C++ libraries without the terminal.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": "onrir",
   "license": "MIT",
   "engines": {
@@ -15,7 +15,9 @@
   "activationEvents": [
     "onView:neoLibraries.view",
     "onCommand:neoLibraries.checkEnvironment",
-    "onCommand:neoLibraries.refresh"
+    "onCommand:neoLibraries.refresh",
+    "onLanguage:cpp",
+    "onLanguage:c"
   ],
   "contributes": {
     "viewsContainers": {
@@ -44,7 +46,25 @@
       {
         "command": "neoLibraries.checkEnvironment",
         "title": "C++ Libraries: Check environment"
+      },
+      {
+        "command": "neoLibraries.installForInclude",
+        "title": "C++ Libraries: Install the library for a missing include"
+      },
+      {
+        "command": "neoLibraries.openGithubForm",
+        "title": "C++ Libraries: Download a library from GitHub"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "C++ Libraries",
+      "properties": {
+        "neoLibraries.includeSuggestions": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a quick fix on an #include that clangd cannot find, when the header belongs to a library in the C++ Libraries list."
+        }
+      }
+    }
   }
 }

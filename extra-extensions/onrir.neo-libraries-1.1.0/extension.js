@@ -6,6 +6,7 @@ const vscode = require('vscode');
 const fs = require('fs');
 const path = require('path');
 const { Runner, findPython, cleanEnv, scriptPath } = require('./runner');
+const inc = require('./includes');
 
 const NAME_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
 const URL_RE = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?(\.git)?\/?$/;
@@ -27,6 +28,7 @@ class LibrariesView {
         this.status = null;
         this.restoring = false;
         this.journal = this.loadJournal();
+        this.pendingOpen = null;
     }
 
     /** Past operations survive a restart. One that was still "running" when the app closed is shown as interrupted. */
@@ -154,6 +156,7 @@ class LibrariesView {
         switch (m.type) {
             case 'ready':
             case 'refresh':
+                if (m.type === 'ready' && this.pendingOpen) { const o = this.pendingOpen; this.pendingOpen = null; this.post(o); }
                 return this.refresh();
             case 'install':
                 if (!NAME_RE.test(String(m.name || ''))) return;
@@ -196,6 +199,15 @@ class LibrariesView {
                 return this.push();
             default:
         }
+    }
+
+
+    /** Show the view with the "From GitHub" form ready: link empty, tag or commit required. */
+    async openGithubForm(header) {
+        const msg = { type: 'openGithub', header: String(header || '') };
+        this.pendingOpen = msg; // used when the view has not been created yet
+        await vscode.commands.executeCommand('neoLibraries.view.focus');
+        if (this.view) { this.pendingOpen = null; this.post(msg); }
     }
 
     bad(text) {
@@ -254,16 +266,134 @@ async function checkEnvironment() {
     line(ok, 'neolib status: ' + (ok ? 'valid JSON' : (r.err || r.out.slice(0, 200))));
 }
 
+// ---- Missing #include quick fix -------------------------------------------------------------------------------
+
+function suggestionsOn() {
+    try { return vscode.workspace.getConfiguration('neoLibraries').get('includeSuggestions', true) !== false; } catch (_) { return true; }
+}
+
+class IncludeActions {
+    provideCodeActions(doc, range, ctx) {
+        if (!suggestionsOn()) return [];
+        const out = [];
+        const seen = new Set();
+        for (const d of (ctx && ctx.diagnostics) || []) {
+            if (!d || d.range.start.line >= doc.lineCount) continue;
+            const s = inc.suggestionFor(d.message, doc.lineAt(d.range.start.line).text);
+            if (!s || seen.has(s.header)) continue;
+            seen.add(s.header);
+            let title; let command;
+            if (s.kind === 'known') {
+                title = 'Install ' + s.lib + ' (C++ Libraries)';
+                command = { command: 'neoLibraries.installForInclude', title, arguments: [s.lib, doc.uri.toString(), s.header] };
+            } else {
+                title = '"' + s.header + '" is not in the known list. Download a library from GitHub...';
+                command = { command: 'neoLibraries.openGithubForm', title, arguments: [s.header] };
+            }
+            const a = new vscode.CodeAction(title, vscode.CodeActionKind.QuickFix);
+            a.command = command;
+            a.diagnostics = [d];
+            out.push(a);
+        }
+        return out;
+    }
+}
+
+function folderFor(uri) {
+    const wf = vscode.workspace.getWorkspaceFolder && vscode.workspace.getWorkspaceFolder(uri);
+    return wf ? wf.uri.fsPath : path.dirname(uri.fsPath);
+}
+
+function stillMissing(uri, header) {
+    return vscode.languages.getDiagnostics(uri).some((d) => inc.NOT_FOUND.test(d.message) && d.message.includes(header));
+}
+
+/** Waits up to about 10 seconds for clangd to re-read the folder, then says plainly whether it now finds the header. */
+async function checkClangd(uri, header, lib) {
+    for (let i = 0; i < 10; i++) {
+        await new Promise((r) => setTimeout(r, 1000));
+        if (!stillMissing(uri, header)) {
+            vscode.window.showInformationMessage('clangd now finds ' + header + ' (' + lib + ').');
+            return true;
+        }
+    }
+    vscode.window.showWarningMessage('clangd still does not see ' + header + ' after the install. The library is installed, but the editor has not picked it up. Try the command "clangd: Restart language server", or close and reopen the file.');
+    return false;
+}
+
+async function setUpFolder(provider, lib, uri, header) {
+    const dir = folderFor(uri);
+    const state = inc.projectState(dir, fs.existsSync, path.join);
+    const fl = await provider.runner.run(['flags', lib]);
+    const wanted = String(fl.stdout || '').trim().split(/\s+/).filter(Boolean);
+    if (!wanted.length) {
+        vscode.window.showWarningMessage(lib + ' is installed, but its compiler flags could not be read, so the folder was not changed.');
+        return;
+    }
+    if (state.kind === 'none') {
+        const all = await provider.runner.run(['flags']);
+        const lines = ['-std=c++17'].concat(String(all.stdout || '').trim().split(/\s+/).filter(Boolean));
+        const ok = 'Create compile_flags.txt';
+        const pick = await vscode.window.showInformationMessage(
+            lib + ' is installed. This folder has no compile_flags.txt or compile_commands.json, so clangd cannot find it yet. Create compile_flags.txt here with the include path of every installed library?', ok, 'Not now');
+        if (pick !== ok) return;
+        try { fs.writeFileSync(path.join(dir, 'compile_flags.txt'), lines.join('\n') + '\n', { flag: 'wx' }); }
+        catch (e) { vscode.window.showErrorMessage('Could not create compile_flags.txt: ' + (e && e.message)); return; }
+        try { await vscode.commands.executeCommand('clangd.restart'); } catch (_) { /* clangd may not be installed */ }
+        return checkClangd(uri, header, lib);
+    }
+    const show = (extra, lines) => async () => {
+        const copy = 'Copy lines';
+        const pick = await vscode.window.showInformationMessage(extra, copy, 'Open file');
+        if (pick === copy) await vscode.env.clipboard.writeText(lines.join('\n'));
+        else if (pick === 'Open file') await vscode.window.showTextDocument(vscode.Uri.file(state.file));
+    };
+    if (state.kind === 'flags-file') {
+        let text = '';
+        try { text = fs.readFileSync(state.file, 'utf8'); } catch (_) { /* shown as missing lines */ }
+        const need = inc.missingLines(text, wanted);
+        if (!need.length) {
+            vscode.window.showInformationMessage('compile_flags.txt already lists ' + lib + '. It was not changed.');
+            try { await vscode.commands.executeCommand('clangd.restart'); } catch (_) { /* optional */ }
+            return checkClangd(uri, header, lib);
+        }
+        return show('compile_flags.txt already exists here and was NOT changed. For ' + lib + ' it is missing ' + need.length + ' line(s): ' + need.join('  '), need)();
+    }
+    // compile_commands.json: written by CMake or another tool. Never edited here.
+    const inclines = wanted.filter((x) => x.startsWith('-I'));
+    return show(path.basename(state.file) + ' controls this project and was NOT changed. Add the include path of ' + lib + ' to your build: ' + (inclines.join('  ') || wanted.join('  ')) +
+        '. In CMake: target_include_directories(<target> PRIVATE "' + (inclines[0] || '').slice(2) + '"), then configure again.', wanted)();
+}
+
+async function installForInclude(provider, lib, uriString, header) {
+    if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(String(lib || ''))) return;
+    const uri = vscode.Uri.parse(uriString);
+    await provider.refresh();
+    const have = () => new Set(((provider.status && provider.status.installed) || []).map((i) => i.name));
+    if (!have().has(lib)) {
+        await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Installing ' + lib + '...' },
+            () => provider.job('install', lib, '', ['add', lib], { type: 'install', name: lib }));
+        if (!have().has(lib)) {
+            vscode.window.showErrorMessage('Could not install ' + lib + '. The reason is in "Recent operations" of the C++ Libraries view.');
+            return;
+        }
+    }
+    return setUpFolder(provider, lib, uri, header);
+}
+
 function activate(context) {
     const provider = new LibrariesView(context);
     context.subscriptions.push(
         vscode.window.registerWebviewViewProvider('neoLibraries.view', provider, { webviewOptions: { retainContextWhenHidden: true } }),
         vscode.commands.registerCommand('neoLibraries.refresh', () => provider.refresh()),
         vscode.commands.registerCommand('neoLibraries.checkEnvironment', checkEnvironment),
+        vscode.languages.registerCodeActionsProvider(['c', 'cpp'], new IncludeActions(), { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
+        vscode.commands.registerCommand('neoLibraries.installForInclude', (lib, uri, header) => installForInclude(provider, lib, uri, header)),
+        vscode.commands.registerCommand('neoLibraries.openGithubForm', (header) => provider.openGithubForm(header)),
         { dispose: () => provider.runner.cancelAll() }
     );
 }
 
 function deactivate() { /* children are stopped by the dispose above */ }
 
-module.exports = { activate, deactivate, LibrariesView };
+module.exports = { activate, deactivate, LibrariesView, IncludeActions, installForInclude };

@@ -130,6 +130,27 @@ CATALOG = {
         "defines": [],
         "use": '#include <spdlog/spdlog.h>',
     },
+    "doctest": {
+        "about": "Unit testing, single header (doctest/doctest 2.5.3, MIT)",
+        "kind": "files",
+        "files": [
+            ("https://raw.githubusercontent.com/doctest/doctest/v2.5.3/doctest/doctest.h",
+             "doctest/doctest.h",
+             "cfd518a3ef90f67e1f3ba514df23fb3627437de1a2feeba78cf5062a40021421"),
+        ],
+        "defines": [],
+        "use": '#include <doctest/doctest.h>',
+    },
+    "glm": {
+        "about": "Math for graphics: vectors and matrices, header-only (g-truc/glm 1.0.3, MIT / Happy Bunny)",
+        "kind": "tar",
+        "url": "https://github.com/g-truc/glm/archive/refs/tags/1.0.3.tar.gz",
+        "sha256": "6775e47231a446fd086d660ecc18bcd076531cfedd912fbd66e576b118607001",
+        "subdir": "",
+        "keep": "glm/",
+        "defines": [],
+        "use": '#include <glm/glm.hpp>',
+    },
 }
 
 
@@ -371,8 +392,9 @@ def _install(name):
                 sub = spec["subdir"]
                 prefix = first + "/" + (sub + "/" if sub else "")
                 count = 0
+                keep = spec.get("keep", "")
                 for m, rel in safe_members(tf, prefix):
-                    if not m.isfile():
+                    if not m.isfile() or not rel.startswith(keep):
                         continue
                     target = os.path.join(inc, rel)
                     os.makedirs(os.path.dirname(target), exist_ok=True)
