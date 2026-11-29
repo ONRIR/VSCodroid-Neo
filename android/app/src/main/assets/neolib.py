@@ -7,7 +7,11 @@ Run it as:  python3 ~/.vscodroid/neolib.py <command>
   add <name> [...]     download a curated library (header-only ones are pinned by sha256;
                        native ones come from the Termux package repository, checked against
                        its index and for the right CPU)
-  clone <github-url>   git clone a GitHub repository into ~/libs (NOT verified)
+  clone <github-url> [name] [--tag v1.2.3]   git clone a GitHub repository into ~/libs (NOT verified)
+  get <github-url> [name] --tag v1.2.3 | --commit <sha>
+                       one GitHub version as a source archive (small, no history). Records the
+                       commit and the archive sha256 in ~/libs/neo-libraries.lock
+  restore              install what neo-libraries.lock lists and is missing
   installed            what is in ~/libs
   flags [name ...]     compiler flags for the installed libraries (all if no name)
   init                 write compile_flags.txt here, so clangd finds the headers
@@ -21,23 +25,30 @@ Example:
 Standard library only. Every curated download is pinned to one version and a
 sha256 written below; a file that does not match is refused and not kept.
 """
+import contextlib
+import errno
+import fcntl
 import hashlib
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import struct
 import tarfile
 import time
 import tempfile
+import urllib.error
 import urllib.request
 
 HOME = os.path.expanduser("~")
 LIBS = os.path.join(HOME, "libs")
 META = ".neolib.json"
 CACHE = os.path.join(HOME, ".cache", "neolib")
+LOCKFILE = os.path.join(LIBS, "neo-libraries.lock")
+MAX_UNPACKED = 600 * 1024 * 1024
 
 # kind "files": single files copied to include/<dest>.
 # kind "tar":   a source archive, only <subdir> is kept as include/.
@@ -126,21 +137,75 @@ def die(msg, code=1):
     sys.exit(code)
 
 
-def fetch(url, expected):
-    """Download url to a temp file and return its path, only if sha256 matches."""
+def free_bytes(path):
+    while path and not os.path.exists(path):
+        path = os.path.dirname(path)
+    return shutil.disk_usage(path or "/").free
+
+
+def need_space(path, nbytes, what):
+    if free_bytes(path) < nbytes:
+        die("not enough free storage for %s: about %d MB needed, %d MB free. Nothing was changed."
+            % (what, nbytes // 1048576 + 1, free_bytes(path) // 1048576))
+
+
+def sweep_stale_parts():
+    """A download killed without warning (the system ending the app) cannot clean up after itself.
+    Its .part file is removed once it is an hour old, so a download that is still running is safe."""
+    try:
+        for n in os.listdir(CACHE):
+            p = os.path.join(CACHE, n)
+            if n.startswith(".part-") and time.time() - os.path.getmtime(p) > 3600:
+                os.unlink(p)
+    except OSError:
+        pass
+
+
+def cache_valid(expected):
+    """The cache file for this sha256 if it is intact. A damaged one is deleted."""
     cached = os.path.join(CACHE, expected)
-    if os.path.isfile(cached) and sha256_of(cached) == expected:
-        fd, path = tempfile.mkstemp(prefix="neolib-")
-        os.close(fd)
-        shutil.copyfile(cached, path)
-        print("  ok %s (from cache)" % url.rsplit("/", 1)[-1])
-        return path
+    if not os.path.isfile(cached):
+        return None
+    if sha256_of(cached) == expected:
+        return cached
+    print("  cache entry %s was damaged, downloading again" % expected[:12])
+    try:
+        os.unlink(cached)
+    except OSError:
+        pass
+    return None
+
+
+def fetch(url, expected=None):
+    """Download url to a temp file and return (path, sha256).
+
+    With `expected`, the file is kept only if its sha256 matches; a good cache entry is used without
+    any download and is never replaced. Without it (a GitHub source archive) the sha256 is whatever
+    arrives, and the caller records it. Everything is written to a .part file first and moved into
+    place only when complete and verified, so a cancel or lost connection leaves nothing behind."""
+    if expected:
+        cached = cache_valid(expected)
+        if cached:
+            need_space(tempfile.gettempdir(), os.path.getsize(cached) + 8 * 1048576, "a copy of the cached file")
+            fd, path = tempfile.mkstemp(prefix="neolib-")
+            os.close(fd)
+            shutil.copyfile(cached, path)
+            print("  ok %s (from cache)" % url.rsplit("/", 1)[-1])
+            return path, expected
+    os.makedirs(CACHE, exist_ok=True)
+    sweep_stale_parts()
     req = urllib.request.Request(url, headers={"User-Agent": "vscodroid-neolib"})
     h = hashlib.sha256()
-    fd, path = tempfile.mkstemp(prefix="neolib-")
+    fd, part = tempfile.mkstemp(prefix=".part-", dir=CACHE)
     size = 0
     try:
         with os.fdopen(fd, "wb") as out, urllib.request.urlopen(req, timeout=60) as r:
+            try:
+                total = int(r.headers.get("Content-Length") or 0)
+            except ValueError:
+                total = 0
+            if total:
+                need_space(CACHE, total * 3 + 16 * 1048576, "downloading " + url.rsplit("/", 1)[-1])
             while True:
                 chunk = r.read(65536)
                 if not chunk:
@@ -148,19 +213,30 @@ def fetch(url, expected):
                 h.update(chunk)
                 out.write(chunk)
                 size += len(chunk)
-    except Exception as e:
-        os.unlink(path)
-        die("download failed: %s (%s)" % (url, e))
-    if h.hexdigest() != expected:
-        os.unlink(path)
-        die("checksum mismatch for %s\n  expected %s\n  got      %s\nNothing was installed." % (url, expected, h.hexdigest()))
-    print("  ok %s (%.1f MB)" % (url.rsplit("/", 1)[-1], size / 1e6))
-    try:
-        os.makedirs(CACHE, exist_ok=True)
-        shutil.copyfile(path, cached)
-    except OSError:
-        pass
-    return path
+            if total and size != total:
+                raise IOError("connection closed early (%d of %d bytes)" % (size, total))
+        digest = h.hexdigest()
+        if expected and digest != expected:
+            die("checksum mismatch for %s\n  expected %s\n  got      %s\nNothing was installed."
+                % (url, expected, digest))
+        print("  ok %s (%.1f MB)" % (url.rsplit("/", 1)[-1], size / 1e6))
+        cached = os.path.join(CACHE, digest)
+        if cache_valid(digest) is None:
+            os.replace(part, cached)
+            part = None
+        fd2, path = tempfile.mkstemp(prefix="neolib-")
+        os.close(fd2)
+        shutil.copyfile(cached if part is None else part, path)
+        return path, digest
+    except OSError as e:
+        if e.errno == errno.ENOSPC:
+            die("the phone ran out of storage while downloading. Nothing was installed.")
+        die("download failed: %s (%s). Nothing was installed." % (url, e))
+    except (urllib.error.URLError, IOError, ValueError) as e:
+        die("download failed: %s (%s). Nothing was installed." % (url, e))
+    finally:
+        if part and os.path.exists(part):
+            os.unlink(part)
 
 
 def sha256_of(path):
@@ -184,9 +260,81 @@ def safe_members(tf, strip_prefix):
         yield m, rel
 
 
+@contextlib.contextmanager
+def lib_lock(name, wait=False):
+    """One install at a time per library; different libraries run in parallel. The lock is released by
+    the system when the process ends, however it ends, so it cannot get stuck. Leftovers of a cancelled
+    install (.part) are removed on the way out."""
+    os.makedirs(os.path.join(LIBS, ".locks"), exist_ok=True)
+    fd = os.open(os.path.join(LIBS, ".locks", name + ".lock"), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except OSError:
+            die("another neolib is already changing '%s'. Wait for it to finish." % name)
+        try:
+            yield
+        finally:
+            shutil.rmtree(os.path.join(LIBS, name + ".part"), ignore_errors=True)
+    finally:
+        os.close(fd)
+
+
+def swap_in(tmpdest, dest):
+    """Replace dest with tmpdest so that an interruption leaves either the old or the new library."""
+    old = dest + ".old"
+    shutil.rmtree(old, ignore_errors=True)
+    had = os.path.isdir(dest)
+    if had:
+        os.rename(dest, old)
+    try:
+        os.rename(tmpdest, dest)
+    except BaseException:
+        if had:
+            os.rename(old, dest)
+        raise
+    shutil.rmtree(old, ignore_errors=True)
+
+
+def lock_update(name, entry):
+    """Record (or with entry=None forget) a library in neo-libraries.lock, written atomically."""
+    os.makedirs(os.path.join(LIBS, ".locks"), exist_ok=True)
+    fd = os.open(os.path.join(LIBS, ".locks", "lockfile.lock"), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        data = lock_read()
+        if entry is None:
+            data["libs"].pop(name, None)
+        else:
+            data["libs"][name] = entry
+        tmp = LOCKFILE + ".tmp%d" % os.getpid()
+        with open(tmp, "w") as f:
+            json.dump(data, f, indent=2, sort_keys=True)
+            f.write("\n")
+        os.replace(tmp, LOCKFILE)
+    finally:
+        os.close(fd)
+
+
+def lock_read():
+    try:
+        with open(LOCKFILE) as f:
+            d = json.load(f)
+        if isinstance(d, dict) and isinstance(d.get("libs"), dict):
+            return d
+    except Exception:
+        pass
+    return {"version": 1, "libs": {}}
+
+
 def install(name):
     if name not in CATALOG:
         die("unknown library '%s'. Run: list" % name)
+    with lib_lock(name):
+        _install(name)
+
+
+def _install(name):
     spec = CATALOG[name]
     dest = os.path.join(LIBS, name)
     tmpdest = dest + ".part"
@@ -196,12 +344,12 @@ def install(name):
     print("Adding %s" % name)
     if spec["kind"] == "files":
         for url, rel, sha in spec["files"]:
-            p = fetch(url, sha)
+            p, _d = fetch(url, sha)
             target = os.path.join(inc, rel)
             os.makedirs(os.path.dirname(target), exist_ok=True)
             shutil.move(p, target)
     else:
-        p = fetch(spec["url"], spec["sha256"])
+        p, _d = fetch(spec["url"], spec["sha256"])
         try:
             with tarfile.open(p, "r:gz") as tf:
                 first = tf.getnames()[0].split("/")[0]
@@ -224,8 +372,10 @@ def install(name):
             "verified": True, "about": spec["about"]}
     with open(os.path.join(tmpdest, META), "w") as f:
         json.dump(meta, f)
-    shutil.rmtree(dest, ignore_errors=True)
-    os.rename(tmpdest, dest)
+    swap_in(tmpdest, dest)
+    srcs = [{"url": u, "sha256": h} for u, _r, h in spec["files"]] if spec["kind"] == "files" \
+        else [{"url": spec["url"], "sha256": spec["sha256"]}]
+    lock_update(name, {"source": "catalog", "about": spec["about"], "files": srcs})
     print("  installed in %s" % dest)
     print("  use: " + spec["use"])
 
@@ -340,6 +490,11 @@ def elf_check(data):
 
 
 def install_native(name, pk, repo):
+    with lib_lock(name):
+        _install_native(name, pk, repo)
+
+
+def _install_native(name, pk, repo):
     spec = NATIVE[name]
     order = resolve_native(pk, spec["pkg"])
     dest = os.path.join(LIBS, name)
@@ -355,7 +510,7 @@ def install_native(name, pk, repo):
         sha = meta.get("SHA256", "")
         if not sha:
             die("the index lists no checksum for %s" % pkg)
-        deb = fetch(repo + "/" + meta["Filename"], sha)
+        deb, _d = fetch(repo + "/" + meta["Filename"], sha)
         try:
             _n, blob = ar_member(deb, "data.tar")
             if blob is None:
@@ -379,8 +534,10 @@ def install_native(name, pk, repo):
             "verified": "index-sha256", "about": spec["about"]}
     with open(os.path.join(tmpdest, META), "w") as f:
         json.dump(meta, f)
-    shutil.rmtree(dest, ignore_errors=True)
-    os.rename(tmpdest, dest)
+    swap_in(tmpdest, dest)
+    lock_update(name, {"source": "termux", "repo": repo, "about": spec["about"],
+                       "packages": {p: {"version": pk[p].get("Version", ""), "sha256": pk[p].get("SHA256", ""),
+                                        "filename": pk[p].get("Filename", "")} for p in order}})
     print("  installed in %s" % dest)
     if libnames:
         shown = " ".join("-l" + n for n in libnames[:10]) + (" ... (%d in all, see: ls %s/lib)" % (len(libnames), dest) if len(libnames) > 10 else "")
@@ -442,7 +599,7 @@ def read_meta(name):
 def installed_names():
     if not os.path.isdir(LIBS):
         return []
-    return sorted(n for n in os.listdir(LIBS) if os.path.isdir(os.path.join(LIBS, n)) and not n.endswith(".part"))
+    return sorted(n for n in os.listdir(LIBS) if os.path.isdir(os.path.join(LIBS, n)) and not n.endswith((".part", ".old")) and not n.startswith("."))
 
 
 def flags_for(names):
@@ -474,31 +631,197 @@ def cmd_list():
     print("Raylib, SFML and SDL are not in that repository. Any GitHub repo: clone <url>.")
 
 
-def cmd_clone(args):
-    if not args:
-        die("usage: clone https://github.com/owner/repo [name]")
-    url = args[0]
-    m = re.fullmatch(r"https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(\.git)?/?", url)
+GH_URL = r"https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(\.git)?/?"
+
+
+def parse_github(url):
+    m = re.fullmatch(GH_URL, url)
     if not m:
         die("only plain https://github.com/owner/repo links are accepted")
-    name = args[1] if len(args) > 1 else m.group(2)
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+", name) or name.startswith("."):
+    return m.group(1), m.group(2)
+
+
+def take_opt(args, flag):
+    if flag not in args:
+        return None, args
+    i = args.index(flag)
+    if i + 1 >= len(args) or args[i + 1].startswith("-"):
+        die("%s needs a value" % flag)
+    return args[i + 1], args[:i] + args[i + 2:]
+
+
+def check_name(name):
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", name) or name.startswith(".") or name.endswith((".part", ".old")):
         die("bad name '%s'" % name)
-    dest = os.path.join(LIBS, name)
-    if os.path.exists(dest):
-        die("%s already exists. Use: remove %s" % (dest, name))
-    os.makedirs(LIBS, exist_ok=True)
-    print("Cloning %s (shallow, NOT checked against any hash)" % url)
-    rc = subprocess.call(["git", "clone", "--depth", "1", url, dest])
-    if rc != 0:
-        shutil.rmtree(dest, ignore_errors=True)
-        die("git clone failed")
-    inc = "include" if os.path.isdir(os.path.join(dest, "include")) else "."
-    with open(os.path.join(dest, META), "w") as f:
-        json.dump({"name": name, "include": inc, "defines": [], "verified": False,
-                   "about": "cloned from " + url}, f)
-    print("  in %s, include dir: %s" % (dest, inc))
-    print("  Read its README: some libraries need to be compiled or need CMake.")
+
+
+def tag_to_commit(url, tag):
+    """The commit a tag points at, asked of GitHub with git (no API limits). Annotated tags are peeled."""
+    try:
+        out = subprocess.check_output(["git", "ls-remote", url, "refs/tags/" + tag, "refs/tags/" + tag + "^{}"],
+                                      text=True, timeout=60, stderr=subprocess.DEVNULL)
+    except Exception:
+        die("could not ask GitHub about tag '%s' (no network, or the repository does not exist)" % tag)
+    found = {}
+    for line in out.splitlines():
+        sha, _, ref = line.partition("\t")
+        found[ref] = sha
+    sha = found.get("refs/tags/" + tag + "^{}") or found.get("refs/tags/" + tag)
+    if not sha or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        die("'%s' is not a tag of %s" % (tag, url))
+    return sha
+
+
+def project_hint(dest, name):
+    if os.path.isfile(os.path.join(dest, "CMakeLists.txt")):
+        print("  It has a CMakeLists.txt. In your CMake project add:")
+        print("    add_subdirectory(%s ${CMAKE_BINARY_DIR}/%s)" % (dest, name))
+    else:
+        print("  No CMakeLists.txt: probably header-only, 'neolib flags %s' gives the -I flag." % name)
+    print("  Read its README: some libraries need to be compiled.")
+
+
+def cmd_clone(args):
+    ref, args = take_opt(args, "--tag")
+    if ref and (not re.fullmatch(r"[A-Za-z0-9_./-]+", ref) or ref.startswith("-")):
+        die("bad tag '%s'" % ref)
+    if not args:
+        die("usage: clone https://github.com/owner/repo [name] [--tag v1.2.3]")
+    url = args[0]
+    owner, repo = parse_github(url)
+    name = args[1] if len(args) > 1 else repo
+    check_name(name)
+    with lib_lock(name):
+        dest = os.path.join(LIBS, name)
+        if os.path.exists(dest):
+            die("%s already exists. Use: remove %s" % (dest, name))
+        part = dest + ".part"
+        shutil.rmtree(part, ignore_errors=True)
+        need_space(LIBS if os.path.isdir(LIBS) else HOME, 300 * 1048576, "a clone")
+        print("Cloning %s%s (shallow, NOT checked against any hash)" % (url, " at " + ref if ref else ""))
+        cmd = ["git", "clone", "--depth", "1"] + (["--branch", ref] if ref else []) + [url, part]
+        if subprocess.call(cmd) != 0:
+            die("git clone failed" + (" (is '%s' a real tag or branch?)" % ref if ref else "") + ". Nothing was installed.")
+        commit = ""
+        try:
+            commit = subprocess.check_output(["git", "-C", part, "rev-parse", "HEAD"], text=True).strip()
+        except Exception:
+            pass
+        inc = "include" if os.path.isdir(os.path.join(part, "include")) else "."
+        with open(os.path.join(part, META), "w") as f:
+            json.dump({"name": name, "include": inc, "defines": [], "verified": False,
+                       "commit": commit, "about": "cloned from " + url + (" at " + ref if ref else "")}, f)
+        swap_in(part, dest)
+        lock_update(name, {"source": "git-clone", "repo_url": url, "ref": ref or "", "commit": commit})
+        print("  in %s, include dir: %s" % (dest, inc))
+        if commit:
+            print("  commit %s" % commit)
+        project_hint(dest, name)
+
+
+def cmd_get(args, expect_sha=None):
+    """Download one GitHub version as a source archive (much smaller than a clone, no history)."""
+    tag, args = take_opt(args, "--tag")
+    commit, args = take_opt(args, "--commit")
+    if bool(tag) == bool(commit):
+        die("usage: get https://github.com/owner/repo [name] (--tag v1.2.3 | --commit <40-character sha>)")
+    if not args:
+        die("usage: get https://github.com/owner/repo [name] (--tag v1.2.3 | --commit <40-character sha>)")
+    url = args[0]
+    owner, repo = parse_github(url)
+    name = args[1] if len(args) > 1 else repo
+    check_name(name)
+    if tag and (not re.fullmatch(r"[A-Za-z0-9_./-]+", tag) or tag.startswith("-")):
+        die("bad tag '%s'" % tag)
+    if commit and not re.fullmatch(r"[0-9a-f]{40}", commit):
+        die("--commit needs the full 40-character commit id (lowercase)")
+    with lib_lock(name):
+        dest = os.path.join(LIBS, name)
+        if os.path.exists(dest):
+            die("%s already exists. Use: remove %s" % (dest, name))
+        if tag:
+            commit = tag_to_commit(url, tag)
+            print("Tag %s is commit %s" % (tag, commit))
+        archive = "https://codeload.github.com/%s/%s/tar.gz/%s" % (owner, repo, commit)
+        p, digest = fetch(archive, expect_sha)
+        part = dest + ".part"
+        shutil.rmtree(part, ignore_errors=True)
+        os.makedirs(part)
+        try:
+            with tarfile.open(p, "r:gz") as tf:
+                names = tf.getnames()
+                if not names:
+                    die("the archive is empty; nothing installed")
+                top = names[0].split("/")[0]
+                said = (tf.pax_headers or {}).get("comment", "")
+                if said != commit and not top.endswith(commit[:7]) and not top.endswith(commit):
+                    die("the archive does not say it is commit %s (it says '%s'); nothing installed" % (commit[:12], said or top))
+                if sum(m.size for m in tf.getmembers() if m.isfile()) > MAX_UNPACKED:
+                    die("the archive unpacks to more than %d MB; refused" % (MAX_UNPACKED // 1048576))
+                need_space(LIBS, sum(m.size for m in tf.getmembers() if m.isfile()) + 16 * 1048576, "unpacking")
+                count = 0
+                for m, rel in safe_members(tf, top + "/"):
+                    if not m.isfile() or not rel:
+                        continue
+                    target = os.path.join(part, rel)
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
+                    with tf.extractfile(m) as src, open(target, "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+                    os.chmod(target, (m.mode & 0o777) | 0o600)
+                    count += 1
+                if count == 0:
+                    die("the archive held no files; nothing installed")
+        except (tarfile.TarError, EOFError) as e:
+            die("the archive could not be read (%s); nothing installed" % e)
+        except OSError as e:
+            if e.errno == errno.ENOSPC:
+                die("the phone ran out of storage while unpacking. Nothing was installed.")
+            raise
+        finally:
+            os.unlink(p)
+        inc = "include" if os.path.isdir(os.path.join(part, "include")) else "."
+        with open(os.path.join(part, META), "w") as f:
+            json.dump({"name": name, "include": inc, "defines": [], "verified": "archive-sha256",
+                       "commit": commit, "archive_sha256": digest,
+                       "about": "GitHub archive of " + url + " at " + (tag or commit[:12])}, f)
+        swap_in(part, dest)
+        lock_update(name, {"source": "github-archive", "repo_url": url, "version": tag or commit[:12],
+                           "commit": commit, "archive_url": archive, "archive_sha256": digest})
+        print("  installed in %s (%d files)" % (dest, count))
+        print("  commit %s" % commit)
+        print("  archive sha256 %s" % digest)
+        project_hint(dest, name)
+
+
+def cmd_restore():
+    """Install what neo-libraries.lock lists and is not installed yet."""
+    libs = lock_read()["libs"]
+    if not libs:
+        print("neo-libraries.lock is empty or missing; nothing to restore.")
+        return
+    index = None
+    for name, e in sorted(libs.items()):
+        if os.path.isdir(os.path.join(LIBS, name)):
+            print("%s: already installed" % name)
+            continue
+        src = e.get("source")
+        if src == "github-archive":
+            cmd_get([e["repo_url"], name, "--commit", e["commit"]], expect_sha=e["archive_sha256"])
+        elif src == "catalog" and name in CATALOG:
+            install(name)
+        elif src == "termux" and name in NATIVE:
+            if index is None:
+                text, repo = termux_index()
+                index = (parse_index(text), repo)
+            install_native(name, index[0], index[1])
+            for pkg, info in e.get("packages", {}).items():
+                now = index[0].get(pkg, {}).get("SHA256", "")
+                if info.get("sha256") and now and now != info["sha256"]:
+                    print("  note: %s is now a newer Termux build than the one in the lock" % pkg)
+        elif src == "git-clone" and e.get("commit"):
+            print("%s: was a plain clone; clone it again with: clone %s %s" % (name, e["repo_url"], name))
+        else:
+            print("%s: cannot restore (unknown source)" % name)
 
 
 def cmd_installed():
@@ -507,7 +830,10 @@ def cmd_installed():
         print("nothing in %s yet" % LIBS)
     for n in names:
         m = read_meta(n)
-        print("%-18s %s" % (n, "verified" if m and m.get("verified") else "cloned, not verified"))
+        v = m.get("verified") if m else None
+        label = ("GitHub archive, sha256 recorded" if v == "archive-sha256" else
+                 "verified" if v else "cloned, not verified")
+        print("%-18s %s" % (n, label))
 
 
 def cmd_init(args=()):
@@ -548,11 +874,20 @@ def cmd_remove(args):
     dest = os.path.join(LIBS, args[0])
     if not os.path.isdir(dest):
         die("%s is not installed" % args[0])
-    shutil.rmtree(dest)
+    with lib_lock(args[0]):
+        shutil.rmtree(dest)
+        lock_update(args[0], None)
     print("removed " + dest)
 
 
+def install_signal_handlers():
+    # A cancel (Ctrl+C, closing the terminal, kill) must run the cleanup code, not skip it.
+    for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(sig, lambda n, f: sys.exit(128 + n))
+
+
 def main():
+    install_signal_handlers()
     a = sys.argv[1:]
     if not a or a[0] in ("-h", "--help", "help"):
         print(__doc__)
@@ -575,6 +910,10 @@ def main():
                 install(n)
     elif c == "clone":
         cmd_clone(rest)
+    elif c == "get":
+        cmd_get(rest)
+    elif c == "restore":
+        cmd_restore()
     elif c == "installed":
         cmd_installed()
     elif c == "flags":
