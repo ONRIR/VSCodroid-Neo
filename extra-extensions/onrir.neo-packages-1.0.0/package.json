@@ -1,0 +1,105 @@
+{
+  "name": "neo-packages",
+  "displayName": "VSCodroid Neo Python and JavaScript Packages",
+  "description": "Install and remove pip and npm packages from a list, and offer an install when an import cannot be found. A thin wrapper: it runs pip and npm, nothing more.",
+  "version": "1.0.0",
+  "publisher": "onrir",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onView:neoPackages.view",
+    "onCommand:neoPackages.install",
+    "onLanguage:python",
+    "onLanguage:javascript",
+    "onLanguage:javascriptreact",
+    "onLanguage:typescript",
+    "onLanguage:typescriptreact"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "neoPackages",
+          "title": "Packages",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "neoPackages": [
+        {
+          "id": "neoPackages.view",
+          "name": "pip and npm"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "neoPackages.install",
+        "title": "Packages: Install a pip or npm package",
+        "icon": "$(add)"
+      },
+      {
+        "command": "neoPackages.refresh",
+        "title": "Packages: Refresh",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "neoPackages.uninstall",
+        "title": "Packages: Remove",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "neoPackages.runFix",
+        "title": "Packages: Install the package for a missing import"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "neoPackages.install",
+          "when": "view == neoPackages.view",
+          "group": "navigation@1"
+        },
+        {
+          "command": "neoPackages.refresh",
+          "when": "view == neoPackages.view",
+          "group": "navigation@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "neoPackages.uninstall",
+          "when": "view == neoPackages.view && viewItem == package",
+          "group": "inline"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "neoPackages.uninstall",
+          "when": "false"
+        },
+        {
+          "command": "neoPackages.runFix",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Packages",
+      "properties": {
+        "neoPackages.importSuggestions": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a quick fix to install the package when a Python import is not installed, or when TypeScript cannot find a module."
+        }
+      }
+    }
+  }
+}
