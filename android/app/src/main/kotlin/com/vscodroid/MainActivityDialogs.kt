@@ -30,8 +30,10 @@ import androidx.core.content.edit
 import androidx.core.net.toUri
 
 private const val POCKET_AI_NOTICE =
-    "VSCodroid Neo: modified from VSCodroid (MIT License, Copyright (c) 2026 Yudhi Armyndharis and " +
-        "VSCodroid Community, github.com/rmyndharis/VSCodroid). Modifications made with AI."
+    "VSCodroid Neo is a personal fork of VSCodroid by Yudhi Armyndharis and the VSCodroid Community " +
+        "(MIT License). The original app and most of its code are theirs: github.com/rmyndharis/VSCodroid\n" +
+        "Fork: github.com/ONRIR/VSCodroid-Neo\n" +
+        "Modified from VSCodroid (MIT). Modifications made with AI."
 
 /**
  * Shows the About dialog. Called from AndroidBridge via JS.
@@ -51,7 +53,8 @@ fun MainActivity.showAboutDialog() {
     } catch (_: Exception) {
         getString(R.string.about_version_unknown)
     }
-    val version = getString(R.string.about_version_format, versionName)
+    val version = getString(R.string.about_version_format, versionName) +
+        (if (BuildConfig.BUILD_NUMBER > 0) " (build ${BuildConfig.BUILD_NUMBER})" else "")
     val disclaimer = getString(R.string.legal_disclaimer)
 
     // An AlertDialog has three button slots and this dialog needs four
