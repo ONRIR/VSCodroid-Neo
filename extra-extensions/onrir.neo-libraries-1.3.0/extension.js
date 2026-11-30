@@ -376,7 +376,7 @@ class IncludeWatcher {
         if (!doc || !['c', 'cpp'].includes(doc.languageId) || doc.uri.scheme !== 'file') return;
         const key = doc.uri.toString();
         clearTimeout(this.timers.get(key));
-        this.timers.set(key, setTimeout(() => { this.timers.delete(key); this.scan(doc).catch(() => {}); }, 1200));
+        this.timers.set(key, setTimeout(() => { this.timers.delete(key); this.scan(doc).catch(() => {}); }, 2500));
     }
 
     /** Pure part: which includes of this text need a library that is not installed. */
@@ -386,7 +386,7 @@ class IncludeWatcher {
         for (let i = 0; i < lines.length && i < 2000; i++) {
             const p = inc.parseInclude(lines[i]);
             if (!p || !p.angle) continue; // "quotes" are the project's own files
-            if (inc.isStandard(p.header)) continue;
+            if (inc.isStandard(p.header) || !inc.completeHeader(p.header)) continue;
             let lib = inc.libForHeader(p.header);
             let pkg = null;
             if (!lib) { pkg = inc.termuxPkgForHeader(p.header); lib = pkg; }
@@ -486,6 +486,27 @@ async function checkClangd(uri, header, lib) {
     return false;
 }
 
+/** A folder with a compile_flags.txt and no .clangd: offers the .clangd that keeps the standard headers found. Only on a tap. */
+async function offerRepair(dir) {
+    const file = path.join(dir, '.clangd');
+    if (fs.existsSync(file)) return;
+    const ok = 'Create .clangd';
+    const pick = await vscode.window.showInformationMessage(
+        'This folder uses compile_flags.txt. On this phone that can hide the standard headers (iostream not found). Add a small .clangd file (Compiler: clang) that keeps them found? compile_flags.txt is not changed.', ok, 'Not now');
+    if (pick !== ok) return;
+    try { fs.writeFileSync(file, 'CompileFlags:\n  Compiler: clang\n', { flag: 'wx' }); }
+    catch (e) { vscode.window.showErrorMessage('Could not create .clangd: ' + (e && e.message)); return; }
+    try { await vscode.commands.executeCommand('clangd.restart'); } catch (_) { /* clangd may not be installed */ }
+}
+
+async function repairClangd() {
+    const ed = vscode.window.activeTextEditor;
+    if (!ed || !ed.document || ed.document.uri.scheme !== 'file') { vscode.window.showInformationMessage('Open a C or C++ file of the folder first.'); return; }
+    const dir = folderFor(ed.document.uri);
+    if (fs.existsSync(path.join(dir, '.clangd'))) { vscode.window.showInformationMessage('This folder already has a .clangd file. It was not changed.'); return; }
+    return offerRepair(dir);
+}
+
 async function setUpFolder(provider, lib, uri, header) {
     const dir = folderFor(uri);
     const state = inc.projectState(dir, fs.existsSync, path.join);
@@ -496,14 +517,26 @@ async function setUpFolder(provider, lib, uri, header) {
         return;
     }
     if (state.kind === 'none') {
+        // A compile_flags.txt would REPLACE clangd's own default command, and with it the way clangd finds the
+        // standard library on the phone (build 14: iostream went missing). A .clangd file only ADDS flags to
+        // the default command, so the standard headers stay found. Only -I, -D and -isystem are written.
         const all = await provider.runner.run(['flags']);
-        const lines = ['-std=c++17'].concat(String(all.stdout || '').trim().split(/\s+/).filter(Boolean));
-        const ok = 'Create compile_flags.txt';
+        const lines = inc.clangdAddFlags(String(all.stdout || '').trim().split(/\s+/).filter(Boolean));
+        const file = path.join(dir, '.clangd');
+        if (fs.existsSync(file)) {
+            const copy = 'Copy flags';
+            const pick = await vscode.window.showInformationMessage(
+                lib + ' is installed. This folder already has a .clangd file and it was NOT changed. Add these flags under CompileFlags > Add: ' + lines.join('  '), copy, 'Open file');
+            if (pick === copy) await vscode.env.clipboard.writeText(lines.join('\n'));
+            else if (pick === 'Open file') await vscode.window.showTextDocument(vscode.Uri.file(file));
+            return;
+        }
+        const ok = 'Create .clangd';
         const pick = await vscode.window.showInformationMessage(
-            lib + ' is installed. This folder has no compile_flags.txt or compile_commands.json, so clangd cannot find it yet. Create compile_flags.txt here with the include path of every installed library?', ok, 'Not now');
+            lib + ' is installed. Create a .clangd file here with the include path of every installed library, so clangd finds it? Your standard headers stay as they are.', ok, 'Not now');
         if (pick !== ok) return;
-        try { fs.writeFileSync(path.join(dir, 'compile_flags.txt'), lines.join('\n') + '\n', { flag: 'wx' }); }
-        catch (e) { vscode.window.showErrorMessage('Could not create compile_flags.txt: ' + (e && e.message)); return; }
+        try { fs.writeFileSync(file, inc.clangdYaml(lines), { flag: 'wx' }); }
+        catch (e) { vscode.window.showErrorMessage('Could not create .clangd: ' + (e && e.message)); return; }
         try { await vscode.commands.executeCommand('clangd.restart'); } catch (_) { /* clangd may not be installed */ }
         return checkClangd(uri, header, lib);
     }
@@ -517,6 +550,7 @@ async function setUpFolder(provider, lib, uri, header) {
         let text = '';
         try { text = fs.readFileSync(state.file, 'utf8'); } catch (_) { /* shown as missing lines */ }
         const need = inc.missingLines(text, wanted);
+        offerRepair(dir);
         if (!need.length) {
             vscode.window.showInformationMessage('compile_flags.txt already lists ' + lib + '. It was not changed.');
             try { await vscode.commands.executeCommand('clangd.restart'); } catch (_) { /* optional */ }
@@ -570,6 +604,7 @@ function activate(context) {
     context.subscriptions.push(
         watcher.diags,
         { dispose: () => { if (watcher.item) watcher.item.dispose(); } },
+        vscode.commands.registerCommand('neoLibraries.repairClangd', () => repairClangd()),
         vscode.commands.registerCommand('neoLibraries.askPending', () => watcher.askPending()),
         vscode.workspace.onDidOpenTextDocument((d) => watcher.schedule(d)),
         vscode.workspace.onDidChangeTextDocument((e) => watcher.schedule(e.document)),
@@ -590,4 +625,4 @@ function activate(context) {
 
 function deactivate() { /* children are stopped by the dispose above */ }
 
-module.exports = { installTermux, IncludeWatcher, activate, deactivate, LibrariesView, IncludeActions, installForInclude };
+module.exports = { repairClangd, installTermux, IncludeWatcher, activate, deactivate, LibrariesView, IncludeActions, installForInclude };

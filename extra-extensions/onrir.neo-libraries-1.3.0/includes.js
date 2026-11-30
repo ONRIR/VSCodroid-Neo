@@ -102,6 +102,22 @@ function suggestionFor(message, line) {
     return { kind: 'unknown', header: inc.header };
 }
 
+/** Only the flags that tell clangd where headers are. -L and -Wl are linker flags, they have no place in a parse. */
+function clangdAddFlags(wanted) {
+    const keep = (wanted || []).filter((x) => /^-(I|D|isystem)\S/.test(x) && !/[\r\n]/.test(x));
+    return ['-std=c++17'].concat(keep);
+}
+function clangdYaml(flags) {
+    return 'CompileFlags:\n  Add:\n' + flags.map((f) => '    - ' + JSON.stringify(f)).join('\n') + '\n';
+}
+
+/** A header name that is plainly finished: a header file extension, or one of the extensionless Eigen names. A half-typed
+ *  name such as curl/cu must never start an offer. */
+function completeHeader(header) {
+    if (/\.(h|hpp|hh|hxx)$/.test(header) && header.split('/').pop().length > 2) return true;
+    return /^Eigen\/[A-Z][A-Za-z]+$/.test(header);
+}
+
 /** How a folder is set up for clangd. existsFn(path) -> bool. */
 function projectState(dir, existsFn, join) {
     const flags = join(dir, 'compile_flags.txt');
@@ -119,4 +135,4 @@ function missingLines(fileText, wanted) {
     return wanted.filter((l) => !have.has(l));
 }
 
-module.exports = { loadTable, setTable, termuxPkgForHeader, MAP, libForHeader, parseInclude, suggestionFor, isStandard, projectState, missingLines, NOT_FOUND };
+module.exports = { clangdAddFlags, clangdYaml, completeHeader, loadTable, setTable, termuxPkgForHeader, MAP, libForHeader, parseInclude, suggestionFor, isStandard, projectState, missingLines, NOT_FOUND };
