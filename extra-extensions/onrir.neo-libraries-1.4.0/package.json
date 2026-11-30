@@ -20,17 +20,8 @@
     "onLanguage:c"
   ],
   "contributes": {
-    "viewsContainers": {
-      "activitybar": [
-        {
-          "id": "neoLibraries",
-          "title": "Libraries",
-          "icon": "media/icon.svg"
-        }
-      ]
-    },
     "views": {
-      "neoLibraries": [
+      "neoPackages": [
         {
           "type": "webview",
           "id": "neoLibraries.view",
