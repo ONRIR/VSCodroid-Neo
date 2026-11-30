@@ -44,6 +44,8 @@ REQUIRED_PACKAGES=(
     libsqlite
     libcrypt
     libandroid-posix-semaphore
+    # _uuid links libuuid.so since Termux python 3.14.10; the python package does not list it as a dependency.
+    libuuid
     gdbm
     # _zstd is new in Python 3.14. libpanelw lives in ncurses-ui-libs, not in
     # ncurses -- that package carries only ncursesw/tinfo/tic, which is why the
@@ -72,6 +74,7 @@ get_sonames() {
         liblzma)                     echo "liblzma.so.5" ;;
         libsqlite)                   echo "libsqlite3.so" ;;
         libcrypt)                    echo "libcrypt.so" ;;
+        libuuid)                     echo "libuuid.so" ;;
         libandroid-posix-semaphore)  echo "libandroid-posix-semaphore.so" ;;
         # _gdbm links both: libgdbm.so for the store and libgdbm_compat.so for
         # the ndbm interface dbm.gnu exposes. Only the first was bundled.
@@ -87,7 +90,7 @@ get_sonames() {
 
 # Packages that have shared libraries to extract
 LIB_PACKAGES=(
-    libffi libbz2 liblzma libsqlite libcrypt
+    libffi libbz2 liblzma libsqlite libcrypt libuuid
     libandroid-posix-semaphore gdbm zstd ncurses-ui-libs
 )
 
