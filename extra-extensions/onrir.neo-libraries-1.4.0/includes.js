@@ -92,6 +92,7 @@ function suggestionFor(message, line) {
     if (!inc) return null;
     // The error must be about this very header, so a diagnostic from another line of the same range is never misread.
     if (!String(message).includes(inc.header)) return null;
+    if (!completeHeader(inc.header)) return null; // half-typed: curl/ or curl/cu
     const lib = libForHeader(inc.header);
     if (lib) return { kind: 'known', lib, header: inc.header };
     if (!inc.angle) return null; // "local.h": a project file, never a library
@@ -107,8 +108,8 @@ function clangdAddFlags(wanted) {
     const keep = (wanted || []).filter((x) => /^-(I|D|isystem)\S/.test(x) && !/[\r\n]/.test(x));
     return ['-std=c++17'].concat(keep);
 }
-function clangdYaml(flags) {
-    return 'CompileFlags:\n  Add:\n' + flags.map((f) => '    - ' + JSON.stringify(f)).join('\n') + '\n';
+function clangdYaml(flags, withCompiler) {
+    return 'CompileFlags:\n' + (withCompiler ? '  Compiler: clang\n' : '') + '  Add:\n' + flags.map((f) => '    - ' + JSON.stringify(f)).join('\n') + '\n';
 }
 
 /** A header name that is plainly finished: a header file extension, or one of the extensionless Eigen names. A half-typed

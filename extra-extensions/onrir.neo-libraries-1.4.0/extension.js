@@ -478,6 +478,7 @@ async function checkClangd(uri, header, lib) {
     for (let i = 0; i < 10; i++) {
         await new Promise((r) => setTimeout(r, 1000));
         if (!stillMissing(uri, header)) {
+            if (!inc.completeHeader(header)) return true;
             vscode.window.showInformationMessage('clangd now finds ' + header + ' (' + lib + ').');
             return true;
         }
@@ -524,6 +525,19 @@ async function setUpFolder(provider, lib, uri, header) {
         const lines = inc.clangdAddFlags(String(all.stdout || '').trim().split(/\s+/).filter(Boolean));
         const file = path.join(dir, '.clangd');
         if (fs.existsSync(file)) {
+            let cur = '';
+            try { cur = fs.readFileSync(file, 'utf8'); } catch (_) { /* treated as a file we do not know */ }
+            // The .clangd that "Create .clangd" (repair) wrote holds only our Compiler line: it may be extended.
+            if (/^\s*CompileFlags:\s*\n\s*Compiler:\s*clang\s*$/.test(cur)) {
+                const add = 'Add flags to .clangd';
+                const pk = await vscode.window.showInformationMessage(
+                    lib + ' is installed. Add the include path of every installed library to the .clangd of this folder (it only holds the Compiler: clang line)?', add, 'Not now');
+                if (pk !== add) return;
+                try { fs.writeFileSync(file, inc.clangdYaml(lines, true)); }
+                catch (e) { vscode.window.showErrorMessage('Could not update .clangd: ' + (e && e.message)); return; }
+                try { await vscode.commands.executeCommand('clangd.restart'); } catch (_) { /* clangd may not be installed */ }
+                return checkClangd(uri, header, lib);
+            }
             const copy = 'Copy flags';
             const pick = await vscode.window.showInformationMessage(
                 lib + ' is installed. This folder already has a .clangd file and it was NOT changed. Add these flags under CompileFlags > Add: ' + lines.join('  '), copy, 'Open file');

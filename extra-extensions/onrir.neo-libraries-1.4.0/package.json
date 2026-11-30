@@ -2,7 +2,7 @@
   "name": "neo-libraries",
   "displayName": "VSCodroid Neo C++ Libraries",
   "description": "A small screen for the neolib library manager: install, remove and restore C++ libraries without the terminal.",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "publisher": "onrir",
   "license": "MIT",
   "engines": {
@@ -24,7 +24,7 @@
       "activitybar": [
         {
           "id": "neoLibraries",
-          "title": "C++ Libraries",
+          "title": "Libraries",
           "icon": "media/icon.svg"
         }
       ]

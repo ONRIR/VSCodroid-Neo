@@ -2,7 +2,7 @@
   "name": "neo-packages",
   "displayName": "VSCodroid Neo Python and JavaScript Packages",
   "description": "Install and remove pip and npm packages from a list, and offer an install when an import cannot be found. A thin wrapper: it runs pip and npm, nothing more.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": "onrir",
   "license": "MIT",
   "engines": {
@@ -22,17 +22,8 @@
     "onLanguage:typescriptreact"
   ],
   "contributes": {
-    "viewsContainers": {
-      "activitybar": [
-        {
-          "id": "neoPackages",
-          "title": "Packages",
-          "icon": "media/icon.svg"
-        }
-      ]
-    },
     "views": {
-      "neoPackages": [
+      "neoLibraries": [
         {
           "id": "neoPackages.view",
           "name": "pip and npm"
