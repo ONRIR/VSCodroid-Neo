@@ -1,0 +1,25 @@
+{
+  "name": "neo-hub",
+  "displayName": "VSCodroid Neo Packages page",
+  "description": "The one sidebar page named Packages. Each build ships only the language extensions it includes, and each adds its own section here. Holds no code.",
+  "version": "1.0.0",
+  "publisher": "onrir",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "neoPackages",
+          "title": "Packages",
+          "icon": "media/icon.svg"
+        }
+      ]
+    }
+  }
+}

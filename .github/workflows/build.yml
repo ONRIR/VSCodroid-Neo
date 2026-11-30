@@ -477,6 +477,8 @@ jobs:
         run: |
           set -euo pipefail
           cp -a extra-extensions/. android/app/src/main/assets/extensions/
+          # The normal build holds pip and npm only: the C++ library manager belongs to the C/C++ build.
+          rm -rf android/app/src/main/assets/extensions/onrir.neo-libraries-*
           for spec in \
             "dracula-theme/theme-dracula/2.25.1/f4d8c28fc64874b1b959cc90dbd39c84d5d35c9cf203e32b7a758dc9abf5b1cb" \
             "enkia/tokyo-night/1.1.2/79aaf590d5ad65ef1aac809b0e1981aa72e4992bf6a4e54bf9087e70f8aad264"; do
@@ -581,6 +583,9 @@ jobs:
             [ -f /tmp/vsix-x/extension/package.json ]
             mkdir -p "$dest"; cp -a /tmp/vsix-x/extension/. "$dest/"
           done
+          # The C/C++ build shows the C++ section only: the C++ library manager in, pip and npm out.
+          cp -a extra-extensions/onrir.neo-libraries-* android/app/src/main/assets/extensions/
+          rm -rf android/app/src/main/assets/extensions/onrir.neo-packages-*
           du -sm android/app/src/main/assets/extensions/* | sort -n | tail -12
           (cd android && ./gradlew assembleDebug)
           cp android/app/build/outputs/apk/debug/app-debug.apk VSCodroid-Neo-cpp-debug.apk

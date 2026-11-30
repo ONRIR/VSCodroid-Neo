@@ -91,15 +91,6 @@
           "description": "Show a quick fix to install the package when a Python import is not installed, or when TypeScript cannot find a module."
         }
       }
-    },
-    "viewsContainers": {
-      "activitybar": [
-        {
-          "id": "neoPackages",
-          "title": "Packages",
-          "icon": "media/icon.svg"
-        }
-      ]
     }
   }
 }
