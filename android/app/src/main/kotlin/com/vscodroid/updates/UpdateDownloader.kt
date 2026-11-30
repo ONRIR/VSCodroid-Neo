@@ -92,7 +92,12 @@ object UpdateDownloader {
         } catch (e: IOException) {
             null
         }
-        if (expected == null || expected.length != 64) return
+        // The release publishes a checksum, so a missing or unreadable one is a failure, not a pass: otherwise a
+        // dropped connection would let an unchecked file through to the installer.
+        if (expected == null || expected.length != 64) {
+            file.delete()
+            throw IOException("Could not read the release checksum, so the download was not trusted and was deleted. Try again.")
+        }
         val md = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
             val buf = ByteArray(256 * 1024)
