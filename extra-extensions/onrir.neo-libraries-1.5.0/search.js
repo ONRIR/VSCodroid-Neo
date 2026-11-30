@@ -168,7 +168,7 @@ function listTags(url, env) {
     return new Promise((resolve) => {
         if (!GH_URL.test(url)) { resolve([]); return; }
         let out = ''; let c;
-        try { c = spawn('git', ['ls-remote', '--tags', '--refs', url], { env, stdio: ['ignore', 'pipe', 'ignore'] }); } catch (_) { resolve([]); return; }
+        try { c = spawn('git', ['ls-remote', '--tags', '--refs', url], { env: Object.assign({}, env, { GIT_TERMINAL_PROMPT: '0' }), stdio: ['ignore', 'pipe', 'ignore'] }); } catch (_) { resolve([]); return; }
         const t = setTimeout(() => { try { c.kill('SIGTERM'); } catch (_) { /* gone */ } }, 20000);
         c.stdout.on('data', (d) => { if (out.length < 2000000) out += d; });
         c.on('error', () => { clearTimeout(t); resolve([]); });
@@ -187,7 +187,7 @@ function sortTags(text) {
         const m = line.match(/\trefs\/tags\/(\S+)$/);
         if (m && /^[A-Za-z0-9_][A-Za-z0-9_./-]*$/.test(m[1])) tags.push(m[1]);
     }
-    const stable = tags.filter((t) => !/(rc|alpha|beta|pre|dev)/i.test(t));
+    const stable = tags.filter((t) => !/(^|[-._])(rc|alpha|beta|pre|preview|dev|nightly|snapshot)(?=$|[-._\d])/i.test(t));
     const use = stable.length ? stable : tags;
     use.sort((a, b) => {
         const x = versionKey(a); const y = versionKey(b);
