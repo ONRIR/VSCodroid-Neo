@@ -52,6 +52,10 @@
         "title": "C++ Libraries: Install the library for a missing include"
       },
       {
+        "command": "neoLibraries.askPending",
+        "title": "C++ Libraries: Install the library for the include that is waiting"
+      },
+      {
         "command": "neoLibraries.resetNever",
         "title": "C++ Libraries: Ask again for libraries I said Never to"
       },

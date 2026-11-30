@@ -341,14 +341,30 @@ function askOn() {
     try { return vscode.workspace.getConfiguration('neoLibraries').get('askToInstall', true) !== false; } catch (_) { return true; }
 }
 
+const REASK_MS = 10 * 60 * 1000;   // an unanswered or "Not now" offer comes back after this, or when the include is typed again
+const NEW_INCLUDE_GAP_MS = 30 * 1000;
+const ASK_TIMEOUT_MS = 20 * 1000;  // a toast that only hid itself never answers: treat that as "no answer", not as "still open"
+
 class IncludeWatcher {
     constructor(context, provider) {
         this.context = context;
         this.provider = provider;
         this.diags = vscode.languages.createDiagnosticCollection('neoLibrariesIncludes');
-        this.asked = new Set(); // libraries already asked about in this session
+        this.lastAsked = new Map(); // library -> time of the last offer
+        this.seen = new Map();      // document -> headers found missing in the previous scan
         this.timers = new Map();
-        this.busy = false;
+        this.pending = null;        // { doc, f } the first offer still open, shown in the status bar
+        this.item = vscode.window.createStatusBarItem ? vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 0) : null;
+        if (this.item) { this.item.command = 'neoLibraries.askPending'; }
+        this.now = () => Date.now();
+        this.askTimeout = ASK_TIMEOUT_MS;
+    }
+
+    setPending(p) {
+        this.pending = p;
+        if (!this.item) return;
+        if (p) { this.item.text = '$(package) Install ' + p.f.lib + '?'; this.item.tooltip = 'Your code includes <' + p.f.header + '>. Tap to install the library.'; this.item.show(); }
+        else this.item.hide();
     }
 
     never() {
@@ -360,7 +376,7 @@ class IncludeWatcher {
         if (!doc || !['c', 'cpp'].includes(doc.languageId) || doc.uri.scheme !== 'file') return;
         const key = doc.uri.toString();
         clearTimeout(this.timers.get(key));
-        this.timers.set(key, setTimeout(() => { this.timers.delete(key); this.scan(doc).catch(() => {}); }, 700));
+        this.timers.set(key, setTimeout(() => { this.timers.delete(key); this.scan(doc).catch(() => {}); }, 1200));
     }
 
     /** Pure part: which includes of this text need a library that is not installed. */
@@ -396,21 +412,29 @@ class IncludeWatcher {
             d.source = SOURCE;
             return d;
         }));
+        const key = doc.uri.toString();
+        const before = this.seen.get(key) || new Set();
+        this.seen.set(key, new Set(found.map((f) => f.header)));
+        this.setPending(found.length ? { doc, f: found[0] } : (this.pending && this.pending.doc.uri.toString() === doc.uri.toString() ? null : this.pending));
+        const t = this.now();
         for (const f of found) {
-            if (this.asked.has(f.lib) || this.busy) continue;
-            this.asked.add(f.lib);
+            const last = this.lastAsked.get(f.lib);
+            const fresh = !before.has(f.header);
+            const due = last === undefined || t - last >= REASK_MS || (fresh && t - last >= NEW_INCLUDE_GAP_MS);
+            if (!due) continue;
+            this.lastAsked.set(f.lib, t);
             this.ask(doc, f);
-            break; // one pop-up at a time; the next library is asked on the next scan
+            break; // one pop-up per scan; the next library is offered on the next scan
         }
     }
 
     async ask(doc, f) {
-        this.busy = true;
-        let pick;
-        try {
-            pick = await vscode.window.showInformationMessage(
-                'Your code includes <' + f.header + '>. Install the library ' + f.lib + '?', 'Install', 'Not now', 'Never');
-        } finally { this.busy = false; }
+        let timer;
+        const pick = await Promise.race([
+            vscode.window.showInformationMessage('Your code includes <' + f.header + '>. Install the library ' + f.lib + '?', 'Install', 'Not now', 'Never'),
+            new Promise((r) => { timer = setTimeout(() => r(undefined), this.askTimeout); }),
+        ]);
+        clearTimeout(timer);
         if (pick === 'Install') {
             if (f.pkg) await installTermux(this.provider, f.pkg, doc.uri.toString(), f.header);
             else await installForInclude(this.provider, f.lib, doc.uri.toString(), f.header);
@@ -427,9 +451,14 @@ class IncludeWatcher {
         for (const e of vscode.window.visibleTextEditors || []) this.schedule(e.document);
     }
 
+    askPending() {
+        if (this.pending) { this.lastAsked.set(this.pending.f.lib, this.now()); return this.ask(this.pending.doc, this.pending.f); }
+        vscode.window.showInformationMessage('Nothing to install: every include in the open files is found or handled.');
+    }
+
     async resetNever() {
         await this.context.globalState.update(NEVER_KEY, []);
-        this.asked.clear();
+        this.lastAsked.clear();
         this.scanAll();
         vscode.window.showInformationMessage('C++ Libraries will ask again.');
     }
@@ -540,6 +569,8 @@ function activate(context) {
     const watcher = new IncludeWatcher(context, provider);
     context.subscriptions.push(
         watcher.diags,
+        { dispose: () => { if (watcher.item) watcher.item.dispose(); } },
+        vscode.commands.registerCommand('neoLibraries.askPending', () => watcher.askPending()),
         vscode.workspace.onDidOpenTextDocument((d) => watcher.schedule(d)),
         vscode.workspace.onDidChangeTextDocument((e) => watcher.schedule(e.document)),
         vscode.workspace.onDidCloseTextDocument((d) => watcher.diags.delete(d.uri)),
