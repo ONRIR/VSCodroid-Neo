@@ -217,8 +217,8 @@ const allRawStrings = collectRawStrings();
 const evalScripts = allRawStrings.filter((r) => r.evalCtx || r.docStartCtx);
 assert.strictEqual(
     evalScripts.length,
-    18,
-    `expected 18 raw strings directly in evaluateJavascript(...) call sites, found ${evalScripts.length}`,
+    21,
+    `expected 21 raw strings directly in evaluateJavascript(...) call sites, found ${evalScripts.length}`,
 );
 
 // Rule 2 (independent of call-site formatting): every `inject*` in MainActivityPageScripts.kt
@@ -267,8 +267,8 @@ const scriptsToParse = [
 ];
 assert.strictEqual(
     scriptsToParse.length,
-    24,
-    `expected 24 total page scripts to parse, found ${scriptsToParse.length}`,
+    27,
+    `expected 27 total page scripts to parse, found ${scriptsToParse.length}`,
 );
 
 // Rule 4: every non-HTML raw string across the MainActivity modules must be covered by scriptsToParse,

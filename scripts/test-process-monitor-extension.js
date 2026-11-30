@@ -455,7 +455,7 @@ function snapshot(total, terminals, langservers, budget = { idle: 5, soft: 8, er
         });
         assert.ok(commands.has('vscodroid.showProcesses'), 'the details view command is gone');
         assert.deepStrictEqual(
-            [...commands.keys()].filter((id) => /kill|idle/i.test(id)), [],
+            [...commands.keys()].filter((id) => /kill|idle/i.test(id) && !id.startsWith('vscodroid.console.')), [],
             `a command that signals language servers is registered again: ${[...commands.keys()]}`,
         );
         commands.get('vscodroid.showProcesses')();
@@ -634,7 +634,7 @@ function snapshot(total, terminals, langservers, budget = { idle: 5, soft: 8, er
         for (const age of [limit, limit + 1]) {
             now = startedAt + age;
             poll();
-            observed.push({ age, text: item.text, noData: /^VSCodroid Process Monitor: no process data/.test(item.tooltip) });
+            observed.push({ age, text: item.text, noData: /^VSCodroid (Neo )?Process Monitor: no process data/.test(item.tooltip) });
         }
         assert.deepStrictEqual(observed, [
             { age: limit, text: '$(pulse) --', noData: false },
@@ -859,7 +859,7 @@ assert.ok(
 // the workbench refuses is said, not dropped; "Don't Show Again" holds across windows until the setting
 // is turned on; and the offer is in the window's language.
 const TURN_ON = 'Turn On and Reload';
-const MISMATCH = 'The setting Antigravity: Run Engine shows as on, but VSCodroid reads it as off in {0}, so the Google Antigravity engine stays off. VSCodroid reads nothing from that file when it has an error VS Code works around, such as a missing comma, when it is larger than 1 MiB, or when its nesting is more than 64 levels deep. Correct the file, then reload the window.';
+const MISMATCH = 'The setting Antigravity: Run Engine shows as on, but VSCodroid Neo reads it as off in {0}, so the Google Antigravity engine stays off. VSCodroid Neo reads nothing from that file when it has an error VS Code works around, such as a missing comma, when it is larger than 1 MiB, or when its nesting is more than 64 levels deep. Correct the file, then reload the window.';
 const NEVER = "Don't Show Again";
 const DECLINED = 'antigravity.engineOfferDeclined';
 // Recorded only while these cases run, and refused in every one of them: an offer whose promise rejects

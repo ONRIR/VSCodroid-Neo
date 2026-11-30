@@ -21,8 +21,8 @@ const callback = method.slice(start, end - 1)
     .replace(/\bval /g, 'const ').replace(/return@evaluateJavascript/g, 'return');
 
 const injections = ['injectSafeAreaCSS', 'injectBridgeRelay', 'injectMemoryPressureHandler',
-    'injectTouchTargetCSS', 'injectKeyboardGuard', 'injectTouchContextMenu', 'injectCaretDrag',
-    'injectListEditKeeper', 'injectComposingEnter', 'injectTerminalTypedCharacters', 'injectLeaveCurtain', 'injectFullScreenShim',
+    'injectTouchTargetCSS', 'injectKeyboardGuard', 'injectTouchContextMenu', 'injectCaretDrag', 'injectTouchSelection', 'injectTerminalCopy',
+    'injectListEditKeeper', 'injectComposingEnter', 'injectConsoleOverlay', 'injectTerminalTypedCharacters', 'injectLeaveCurtain', 'injectFullScreenShim',
     'injectWindowOpenOverride',
     'injectClipboardReadFallback', 'injectDownloadCapture'];
 

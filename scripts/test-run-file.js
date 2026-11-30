@@ -253,7 +253,7 @@ async function orderingChecks(code) {
         ["['..', '..', 'toolchains.json']", "['..', 'toolchains.json']"],
     ]) {
         assert.ok(source.includes(before), 'mutation target is absent: ' + before);
-        await assert.rejects(() => checks(source.replace(before, after)), undefined, 'undetected mutation: ' + before);
+        await assert.rejects(() => checks(source.replaceAll(before, after)), undefined, 'undetected mutation: ' + before);
     }
     console.log('ok: Run File quoting, save ordering, toolchain lookup, nine invocation schedules, and four mutations');
 })().catch((error) => { console.error(error); process.exitCode = 1; });
