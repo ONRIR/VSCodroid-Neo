@@ -67,9 +67,19 @@ fun MainActivity.showAboutDialog() {
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.about_title))
             .setMessage(getString(R.string.about_body, version, disclaimer) + "\n\n" + POCKET_AI_NOTICE)
-            .setPositiveButton("Updates") { _, _ -> startActivity(android.content.Intent(this, UpdatesActivity::class.java)) }
+            .setPositiveButton(getString(R.string.about_updates)) { _, _ -> startActivity(android.content.Intent(this, UpdatesActivity::class.java)) }
             .setNeutralButton(getString(R.string.about_licenses)) { _, _ -> showLicensesDialog() }
-            .setNegativeButton("Change app icon") { _, _ -> showIconPickerDialog() }
+            .setNegativeButton(getString(R.string.about_more)) { _, _ ->
+                // Slots are full, so the two remaining destinations sit one level in.
+                val items = arrayOf(getString(R.string.about_change_icon), getString(R.string.about_privacy_policy))
+                AlertDialog.Builder(this)
+                    .setItems(items) { _, which ->
+                        if (which == 0) showIconPickerDialog()
+                        else openInBrowser("https://rmyndharis.github.io/VSCodroid/privacy-policy.html")
+                    }
+                    .setNegativeButton(getString(R.string.dialog_ok), null)
+                    .show()
+            }
     )
 }
 

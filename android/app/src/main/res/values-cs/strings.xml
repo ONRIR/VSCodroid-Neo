@@ -685,4 +685,7 @@
     <string name="about_version_unknown">neznámá</string>
     <string name="saf_folder_unavailable">Místní kopie této složky v zařízení už není dostupná. Otevřete složku ze zařízení znovu.</string>
     <string name="saf_workspace_multiple_folders">Tento pracovní prostor zahrnuje více než jednu složku zařízení. Současně se synchronizuje jen jedna složka zařízení; úpravy v ostatních zůstávají uvnitř aplikace VSCodroid Neo, dokud tyto složky neotevřete přímo.</string>
+    <string name="about_updates">Aktualizace</string>
+    <string name="about_change_icon">Změnit ikonu aplikace</string>
+    <string name="about_more">Více</string>
 </resources>

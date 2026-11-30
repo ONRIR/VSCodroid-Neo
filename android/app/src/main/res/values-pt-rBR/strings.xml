@@ -678,4 +678,7 @@
     <string name="about_version_unknown">desconhecida</string>
     <string name="saf_folder_unavailable">A cópia local desta pasta do dispositivo não está mais disponível. Abra a pasta novamente a partir do dispositivo.</string>
     <string name="saf_workspace_multiple_folders">Este espaço de trabalho abrange mais de uma pasta do dispositivo. Apenas uma pasta do dispositivo é sincronizada por vez; as alterações nas demais permanecem no VSCodroid Neo até que essas pastas sejam abertas diretamente.</string>
+    <string name="about_updates">Atualizações</string>
+    <string name="about_change_icon">Alterar o ícone do app</string>
+    <string name="about_more">Mais</string>
 </resources>

@@ -685,4 +685,7 @@
     <string name="about_version_unknown">nieznana</string>
     <string name="saf_folder_unavailable">Lokalna kopia tego folderu na urządzeniu nie jest już dostępna. Otwórz folder ponownie z urządzenia.</string>
     <string name="saf_workspace_multiple_folders">Ten obszar roboczy obejmuje więcej niż jeden folder urządzenia. Jednocześnie synchronizowany jest tylko jeden folder urządzenia; zmiany w pozostałych pozostają w VSCodroid Neo, dopóki te foldery nie zostaną otwarte bezpośrednio.</string>
+    <string name="about_updates">Aktualizacje</string>
+    <string name="about_change_icon">Zmień ikonę aplikacji</string>
+    <string name="about_more">Więcej</string>
 </resources>

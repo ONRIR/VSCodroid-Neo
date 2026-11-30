@@ -54,7 +54,7 @@ class UpdatesActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         drawBehindSystemBars()
-        title = "Updates"
+        title = getString(R.string.about_updates)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(16))
@@ -66,7 +66,7 @@ class UpdatesActivity : AppCompatActivity() {
         }
         setContentView(scroll)
 
-        root.addView(TextView(this).apply { text = "Updates"; textSize = 24f })
+        root.addView(TextView(this).apply { text = getString(R.string.about_updates); textSize = 24f })
         root.addView(TextView(this).apply {
             text = "Installed: ${BuildConfig.VERSION_NAME}" +
                 (if (BuildConfig.BUILD_NUMBER > 0) " (build ${BuildConfig.BUILD_NUMBER})" else "")

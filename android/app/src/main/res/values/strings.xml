@@ -671,4 +671,7 @@
     <string name="about_version_unknown">unknown</string>
     <string name="saf_folder_unavailable">The local copy of this device folder is no longer available. Open the folder from the device again.</string>
     <string name="saf_workspace_multiple_folders">This workspace spans more than one device folder. Only one device folder is synced at a time; edits in the others stay inside VSCodroid Neo until those folders are opened directly.</string>
+    <string name="about_updates">Updates</string>
+    <string name="about_change_icon">Change app icon</string>
+    <string name="about_more">More</string>
 </resources>
