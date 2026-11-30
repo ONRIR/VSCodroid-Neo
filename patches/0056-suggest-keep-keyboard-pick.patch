@@ -1,0 +1,137 @@
+Keep the item a user moved to with the keyboard in the suggestion list.
+
+On Android the list is refiltered, and the language server answers again, while a keyboard composes
+a word. Every such update gave the list back its first row as the focused one, so a user who had moved
+down to the item they wanted with the key row's arrows and then pressed Tab or Enter accepted the first
+item instead. Touching a row worked, because a touch accepts that very row.
+
+The widget now remembers the item focused by a keyboard move (next, previous, page, first, last).
+showSuggestions looks for that item in the new list, by provider, kind, label and inserted text, and
+focuses it where it is; when the item is gone it forgets the choice and the first row is focused as
+before. The memory is dropped when the list hides or goes back to loading, so a new session starts at the
+first row as always. Nothing else about ranking or selection changes.
+
+UNTESTED on a phone. This is a fix for a cause that was inferred (the focus reset on refilter), not
+reproduced: it was not run on a computer either, only checked for syntax. The bug report also says the list
+"hangs" on a keyboard pick; this patch does not address a hang.
+
+diff --git a/src/vs/editor/contrib/suggest/browser/suggestWidget.ts b/src/vs/editor/contrib/suggest/browser/suggestWidget.ts
+index 18003c47..6f8d0016 100644
+--- a/src/vs/editor/contrib/suggest/browser/suggestWidget.ts
++++ b/src/vs/editor/contrib/suggest/browser/suggestWidget.ts
+@@ -112,6 +112,9 @@ export class SuggestWidget implements IDisposable {
+ 	private readonly _pendingShowDetails = new MutableDisposable();
+ 	private _currentSuggestionDetails?: CancelablePromise<void>;
+ 	private _focusedItem?: CompletionItem;
++	// The item the user moved to with the keyboard (patch 0056). A refilter or a new answer of the provider keeps it
++	// focused while it is still in the list, instead of putting the focus back on the first row.
++	private _keyboardPick?: CompletionItem;
+ 	private _ignoreFocusEvents: boolean = false;
+ 	private _completionModel?: CompletionModel;
+ 	private _cappedHeight?: { wanted: number; capped: number };
+@@ -490,6 +493,7 @@ export class SuggestWidget implements IDisposable {
+ 				this.element.domNode.classList.remove('visible');
+ 				this._list.splice(0, this._list.length);
+ 				this._focusedItem = undefined;
++				this._keyboardPick = undefined;
+ 				this._cappedHeight = undefined;
+ 				this._explainMode = false;
+ 				break;
+@@ -501,6 +505,7 @@ export class SuggestWidget implements IDisposable {
+ 				this._details.hide();
+ 				this._show();
+ 				this._focusedItem = undefined;
++				this._keyboardPick = undefined;
+ 				status(SuggestWidget.LOADING_MESSAGE);
+ 				break;
+ 			case State.Empty:
+@@ -557,6 +562,21 @@ export class SuggestWidget implements IDisposable {
+ 		}
+ 	}
+ 
++	private _rememberKeyboardPick(): void {
++		this._keyboardPick = this._list.getFocusedElements()[0];
++	}
++
++	private static _sameItem(a: CompletionItem, b: CompletionItem): boolean {
++		if (a === b) {
++			return true;
++		}
++		const label = (i: CompletionItem) => typeof i.completion.label === 'string' ? i.completion.label : i.completion.label.label;
++		return a.provider === b.provider
++			&& a.completion.kind === b.completion.kind
++			&& label(a) === label(b)
++			&& a.completion.insertText === b.completion.insertText;
++	}
++
+ 	showSuggestions(completionModel: CompletionModel, selectionIndex: number, isFrozen: boolean, isAuto: boolean, noFocus: boolean): void {
+ 
+ 		this._contentWidget.setPosition(this.editor.getPosition());
+@@ -584,6 +604,19 @@ export class SuggestWidget implements IDisposable {
+ 			return;
+ 		}
+ 
++		if (this._keyboardPick && !noFocus) {
++			// The user moved to an item with the keyboard. A refilter, or the provider answering again, must not
++			// throw that choice away: keep it while the item is still there.
++			const pick = this._keyboardPick;
++			const kept = this._completionModel.items.findIndex(i => SuggestWidget._sameItem(i, pick));
++			if (kept >= 0) {
++				selectionIndex = kept;
++				this._keyboardPick = this._completionModel.items[kept];
++			} else {
++				this._keyboardPick = undefined;
++			}
++		}
++
+ 		this._focusedItem = undefined;
+ 
+ 		// calling list.splice triggers focus event which this widget forwards. That can lead to
+@@ -627,6 +660,7 @@ export class SuggestWidget implements IDisposable {
+ 				return !this._isAuto;
+ 			default:
+ 				this._list.focusNextPage();
++				this._rememberKeyboardPick();
+ 				return true;
+ 		}
+ 	}
+@@ -639,6 +673,7 @@ export class SuggestWidget implements IDisposable {
+ 				return !this._isAuto;
+ 			default:
+ 				this._list.focusNext(1, true);
++				this._rememberKeyboardPick();
+ 				return true;
+ 		}
+ 	}
+@@ -654,6 +689,7 @@ export class SuggestWidget implements IDisposable {
+ 				return !this._isAuto;
+ 			default:
+ 				this._list.focusLast();
++				this._rememberKeyboardPick();
+ 				return true;
+ 		}
+ 	}
+@@ -669,6 +705,7 @@ export class SuggestWidget implements IDisposable {
+ 				return !this._isAuto;
+ 			default:
+ 				this._list.focusPreviousPage();
++				this._rememberKeyboardPick();
+ 				return true;
+ 		}
+ 	}
+@@ -681,6 +718,7 @@ export class SuggestWidget implements IDisposable {
+ 				return !this._isAuto;
+ 			default:
+ 				this._list.focusPrevious(1, true);
++				this._rememberKeyboardPick();
+ 				return false;
+ 		}
+ 	}
+@@ -696,6 +734,7 @@ export class SuggestWidget implements IDisposable {
+ 				return !this._isAuto;
+ 			default:
+ 				this._list.focusFirst();
++				this._rememberKeyboardPick();
+ 				return true;
+ 		}
+ 	}

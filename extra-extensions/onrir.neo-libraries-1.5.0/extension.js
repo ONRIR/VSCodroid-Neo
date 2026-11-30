@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { Runner, findPython, cleanEnv, scriptPath } = require('./runner');
 const inc = require('./includes');
+const searchLib = require('./search');
 
 const NAME_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
 const URL_RE = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?(\.git)?\/?$/;
@@ -29,6 +30,8 @@ class LibrariesView {
         this.restoring = false;
         this.journal = this.loadJournal();
         this.pendingOpen = null;
+        this.search = new searchLib.Search(process.env.HOME);
+        this.searching = false;
     }
 
     /** Past operations survive a restart. One that was still "running" when the app closed is shown as interrupted. */
@@ -190,6 +193,22 @@ class LibrariesView {
                 else this.end(e, 'failed', friendly(r), r.log);
                 return this.refresh();
             }
+            case 'search': {
+                if (this.searching) return;
+                this.searching = true;
+                this.post({ type: 'searching' });
+                let res;
+                try { res = await this.search.search(String(m.q || ''), { refresh: m.refresh === true }); }
+                catch (e) { res = { q: '', items: [], notes: ['Search failed: ' + (e && e.message)] }; }
+                this.searching = false;
+                return this.post({ type: 'searchResult', q: res.q, items: res.items, notes: res.notes, vcpkgDate: res.vcpkgDate || '' });
+            }
+            case 'tags': {
+                const url = String(m.url || '');
+                if (!URL_RE.test(url)) return;
+                const tags = await searchLib.listTags(url, cleanEnv(process.env));
+                return this.post({ type: 'tagsResult', url, tags });
+            }
             case 'cancel':
                 if (typeof m.name === 'string') this.runner.cancel(m.name);
                 return;
@@ -341,6 +360,11 @@ function askOn() {
     try { return vscode.workspace.getConfiguration('neoLibraries').get('askToInstall', true) !== false; } catch (_) { return true; }
 }
 
+/** The pop-up that asks on its own is OFF by default: the lightbulb quick fix is the install path. The setting brings it back. */
+function popupOn() {
+    try { return vscode.workspace.getConfiguration('neoLibraries').get('popupToInstall', false) === true; } catch (_) { return false; }
+}
+
 const REASK_MS = 10 * 60 * 1000;   // an unanswered or "Not now" offer comes back after this, or when the include is typed again
 const NEW_INCLUDE_GAP_MS = 30 * 1000;
 const ASK_TIMEOUT_MS = 20 * 1000;  // a toast that only hid itself never answers: treat that as "no answer", not as "still open"
@@ -416,6 +440,7 @@ class IncludeWatcher {
         const before = this.seen.get(key) || new Set();
         this.seen.set(key, new Set(found.map((f) => f.header)));
         this.setPending(found.length ? { doc, f: found[0] } : (this.pending && this.pending.doc.uri.toString() === doc.uri.toString() ? null : this.pending));
+        if (!popupOn()) return;
         const t = this.now();
         for (const f of found) {
             const last = this.lastAsked.get(f.lib);

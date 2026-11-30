@@ -1,0 +1,31 @@
+Add "About VSCodroid Neo" to the gear (Manage) menu.
+
+The command vscodroid.about is registered by the VSCodroid bridge extension and opens the Android About
+dialog: version and build number, the fork name, and the credit and link to the original VSCodroid
+project. The menu item only runs that command; the group 9_about puts it at the end of the menu, after
+the update items.
+
+UNTESTED on a phone.
+
+diff --git a/src/vs/workbench/contrib/quickaccess/browser/quickAccess.contribution.ts b/src/vs/workbench/contrib/quickaccess/browser/quickAccess.contribution.ts
+index 051836b9..e0b81d7d 100644
+--- a/src/vs/workbench/contrib/quickaccess/browser/quickAccess.contribution.ts
++++ b/src/vs/workbench/contrib/quickaccess/browser/quickAccess.contribution.ts
+@@ -97,6 +97,17 @@ MenuRegistry.appendMenuItem(MenuId.GlobalActivity, {
+ 	order: 1
+ });
+ 
++// VSCodroid Neo: the About of the app, in the gear menu. The command is the one the VSCodroid bridge
++// extension registers; it opens the Android About dialog (version, fork, credit to VSCodroid).
++MenuRegistry.appendMenuItem(MenuId.GlobalActivity, {
++	group: '9_about',
++	command: {
++		id: 'vscodroid.about',
++		title: localize('vscodroidAbout', "About VSCodroid Neo")
++	},
++	order: 1
++});
++
+ MenuRegistry.appendMenuItem(MenuId.EditorContext, {
+ 	group: 'z_commands',
+ 	when: EditorContextKeys.editorSimpleInput.toNegated(),
