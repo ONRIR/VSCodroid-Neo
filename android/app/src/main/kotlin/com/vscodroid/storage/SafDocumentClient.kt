@@ -517,9 +517,21 @@ internal fun SafSyncEngine.createInSafImpl(
         // wording of the same fact. Until this line the caller returned on the null
         // and the user was never told: a file they created in the editor simply was
         // not on the device, and the difference only shows after an uninstall.
+        SafWriteDiag.record(
+            "create", localFile.name,
+            "FAILED: the file was not created in the original folder. " + SafWriteDiag.permissionState(treeUri),
+            notify = true,
+        )
         announceLost(localFile)
         return
     }
+    SafWriteDiag.record(
+        "create", localFile.name,
+        "created in the original folder; the phone reports " +
+            (deviceStamp(created.uri)?.second?.let { "$it bytes" } ?: "no size") +
+            ", the editor's copy is ${localFile.length()} bytes",
+        notify = true,
+    )
     if (created.localFile.isDirectory) {
         // A directory that just appeared brings whatever is inside it; without
         // this it landed on the device empty and its files stayed in the mirror.

@@ -833,6 +833,18 @@ class MainActivity : AppCompatActivity(), BlockingNoticeHost {
         // that was a destroyed Activity and its whole inflated view tree, on a
         // device this app is trying to leave memory on.
         safManager = SafStorageManager(applicationContext)
+        // Test-build diagnostics for the write-back: see SafWriteDiag. Holds the application
+        // context only, never this screen.
+        com.vscodroid.storage.SafWriteDiag.attach(applicationContext)
+        run {
+            val diagContext = applicationContext
+            val diagHandler = Handler(Looper.getMainLooper())
+            com.vscodroid.storage.SafWriteDiag.notifier = { message ->
+                diagHandler.post {
+                    android.widget.Toast.makeText(diagContext, message, android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }
         // Read into locals for the same reason, and used by every notice below:
         // a lambda that says `this@MainActivity`, `getString` or `runOnUiThread`
         // captures the Activity and hands it straight back to the engine. The

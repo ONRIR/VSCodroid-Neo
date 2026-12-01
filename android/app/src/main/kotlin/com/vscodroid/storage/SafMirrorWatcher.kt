@@ -550,6 +550,11 @@ internal fun SafSyncEngine.handleMirrorEventImpl(
     // directory, and for a delete it is the only way to know: there is nothing
     // left to stat by then.
     val isDirectory = (event and IN_ISDIR) != 0 || localFile.isDirectory
+    SafWriteDiag.record(
+        "event", localFile.name,
+        "$type dir=$isDirectory write-back-allowed=${shouldWriteBack(relativePath, isDirectory)} " +
+            "current-session=${target === session}",
+    )
     if (target !== session) {
         if (type != SyncType.DELETE && shouldWriteBack(relativePath, isDirectory)) {
             onWriteBackFailed(localFile)

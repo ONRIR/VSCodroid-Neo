@@ -734,6 +734,7 @@ internal fun SafSyncEngine.writeLocalToSafHoldingDocument(localFile: File, safDo
     var providerAttempted = false
     // Whether any try was handed a provider stream: until one is, nothing of this write is on the device.
     var outputOpened = false
+    var lastError: String? = null
     try {
         var attempts = 0
         while (true) {
@@ -769,17 +770,33 @@ internal fun SafSyncEngine.writeLocalToSafHoldingDocument(localFile: File, safDo
                     } catch (_: Exception) {
                         // A changed or unreadable mirror copy remains unvouched.
                     }
+                    val deviceSize = deviceStamp(safDocUri)?.second
+                    SafWriteDiag.record(
+                        "write", localFile.name,
+                        "wrote $copied bytes to the original; the phone folder now reports " +
+                            (deviceSize?.let { "$it bytes" } ?: "no answer") +
+                            (if (deviceSize != null && deviceSize != copied) " (DIFFERENT)" else ""),
+                        notify = true,
+                    )
                     return true
                 }
+                lastError = "the provider gave no output stream for the file"
                 attempts++
             } catch (e: SecurityException) {
                 Logger.e(tag, "Permission revoked while writing back: ${localFile.name}")
+                SafWriteDiag.record(
+                    "write", localFile.name,
+                    "FAILED, permission refused: ${e.message}",
+                    notify = true,
+                )
                 onWriteBackFailed(localFile)
                 return false
             } catch (e: Exception) {
+                lastError = "${e.javaClass.simpleName}: ${e.message}"
                 attempts++
             }
             if (attempts >= 2) {
+                SafWriteDiag.record("write", localFile.name, "FAILED after $attempts tries: $lastError", notify = true)
                 Logger.e(
                     tag,
                     "Write-back of ${localFile.name} did not finish; its device copy " +
@@ -950,6 +967,11 @@ internal fun SafSyncEngine.processWriteBackJob(session: WatchSession, queued: Sy
     val job = if (queued.resolveAtRun) resolvedAtRun(queued, access, session) else queued
 
     Logger.d(tag, "Write-back: ${job.type} ${job.localPath}")
+    SafWriteDiag.record(
+        "job", File(job.localPath).name,
+        "${job.type} original-known=${job.safDocUri != null || job.safTreeUri != null} " +
+            SafWriteDiag.permissionState(job.safTreeUri),
+    )
 
     when (job.type) {
         SyncType.MODIFY -> {
@@ -983,15 +1005,23 @@ internal fun SafSyncEngine.processWriteBackJob(session: WatchSession, queued: Sy
                 ) {
                     heldBack.remove(job.localPath)
                     settledHeldWait.remove(job.localPath)
+                    SafWriteDiag.record(
+                        "modify", localFile.name,
+                        "NOT written to the original: its phone copy was never read, so the save was refused",
+                        notify = true,
+                    )
                     refuseUnreadDocument(localFile, localFile.name)
                 } else if (mirrorRoot == null) {
+                    SafWriteDiag.record("modify", localFile.name, "NOT written to the original: no mirror root", notify = true)
                     announceLost(localFile)
                 } else if (withCurrent(access) { true } == null) {
                     // Wait for a previous mutation without holding admission over provider reads.
+                    SafWriteDiag.record("modify", localFile.name, "NOT written to the original: the folder was closed or reopened", notify = true)
                     announceLost(localFile)
                 } else {
                     val mutation = claimProviderMutation(job.safDocUri)
                     if (mutation == null) {
+                        SafWriteDiag.record("modify", localFile.name, "NOT written yet: another write holds the file, will retry later", notify = true)
                         deferWriteBack(localFile, job.safDocUri)
                     } else try {
                         if (!keepsDeviceEdit(localFile, job.safDocUri, mirrorRoot, access, preserveUnknown = true)) {
@@ -999,7 +1029,16 @@ internal fun SafSyncEngine.processWriteBackJob(session: WatchSession, queued: Sy
                             val written = withCurrent(access, { releaseProviderMutation(mutation) }) {
                                 writeLocalToSafImpl(localFile, job.safDocUri, mirrorRoot, mutation)
                             }
-                            if (written == null) announceLost(localFile)
+                            if (written == null) {
+                                SafWriteDiag.record("modify", localFile.name, "NOT written to the original (see the lines above for the reason)", notify = true)
+                                announceLost(localFile)
+                            }
+                        } else {
+                            SafWriteDiag.record(
+                                "modify", localFile.name,
+                                "NOT written to the original: the phone copy changed since the folder was opened, so it was kept",
+                                notify = true,
+                            )
                         }
                     } finally {
                         releaseProviderMutation(mutation)
