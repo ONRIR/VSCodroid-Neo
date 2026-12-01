@@ -57,6 +57,8 @@ internal fun MainActivity.injectBridgeToken() {
         injectMemoryPressureHandler()
         // Enlarge touch targets for phone-sized screens.
         injectTouchTargetCSS()
+        // Keeps the terminal's composing word on the cursor's row under modern UI
+        injectTerminalCompositionCSS()
         // Keeps the soft keyboard down until the user aims at text
         injectKeyboardGuard()
         // Keeps a context menu open while the keyboard is up, and Escape able to close it
@@ -155,6 +157,56 @@ internal fun MainActivity.injectSafeAreaCSS() {
                 '  padding-bottom: env(safe-area-inset-bottom, 0px);',
                 '}'
             ].join('\n');
+            document.head.appendChild(style);
+        })();
+        """.trimIndent(),
+        null
+    )
+}
+
+/**
+ * Puts the terminal's composing word back on the cursor's row.
+ *
+ * A keyboard that composes (Gboard and WM Keyboard compose every word) shows the
+ * word being typed in xterm's `.composition-view`, a div xterm positions at
+ * `buffer.y * cellHeight` inside `.xterm-helpers` (its positioned ancestor,
+ * `position: absolute; top: 0`). The workbench's modern UI, on by default since
+ * `workbench.experimental.modernUI` ships `default: true`, restyles that
+ * container: `.modern-ui.monaco-workbench .part.panel .pane-body.integrated-terminal .xterm .xterm-helpers { top: var(--vscode-spacing-size80) }`,
+ * and `--vscode-spacing-size80` is 8px. The rows are drawn from the screen's top,
+ * so the view lands 8px under the cursor's row: on the phone the composing word
+ * reads as a subscript under the line being typed (build 18, Terminal panel,
+ * every word). Desktop rarely composes, so upstream never sees it.
+ *
+ * Verified against the shipped files on 2026-12-01: workbench.css of
+ * vscode-reh-web-linux-arm64-1.141.2 carries the rule, and a page holding
+ * @xterm/xterm 6.1.0-beta.304 (the pinned version, byte-compared with the
+ * server's copy) plus those two modern-ui rules placed the view 8px below the
+ * cursor row in Chromium (relTop 42 for a cursor at 34); with this override it
+ * sat on the row (relTop 34). The committed text was never wrong: only the
+ * in-progress echo is misplaced. Upstream xterm has a long trail of IME
+ * placement bugs (xtermjs/xterm.js#5454, #5734, #5839; its xterm.css carries
+ * "TODO: Composition position got messed up somewhere"), but this one is the
+ * workbench's rule, not xterm's math.
+ *
+ * `!important` because the rule it overrides lives in the page's own stylesheet
+ * with the same specificity, and which of the two comes later is not something
+ * an injection can rely on. Restricted to the panel's integrated terminal, the
+ * scope the modern-UI rule itself uses, so a terminal in the editor area or a
+ * chat's terminal keeps the workbench's intent.
+ */
+internal fun MainActivity.injectTerminalCompositionCSS() {
+    webView?.evaluateJavascript(
+        """
+        (function() {
+            if (document.getElementById('vscodroid-terminal-composition-css')) return;
+            var style = document.createElement('style');
+            style.id = 'vscodroid-terminal-composition-css';
+            style.textContent =
+                '/* VSCodroid: keep the composing word of xterm on the cursor row under modern UI */' +
+                '.modern-ui.monaco-workbench .part.panel .pane-body.integrated-terminal .xterm .xterm-helpers {' +
+                '  top: 0 !important;' +
+                '}';
             document.head.appendChild(style);
         })();
         """.trimIndent(),

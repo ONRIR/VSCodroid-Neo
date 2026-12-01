@@ -75,7 +75,7 @@ fun MainActivity.showAboutDialog() {
                 AlertDialog.Builder(this)
                     .setItems(items) { _, which ->
                         if (which == 0) showIconPickerDialog()
-                        else openInBrowser("https://rmyndharis.github.io/VSCodroid/privacy-policy.html")
+                        else openInBrowser("https://github.com/ONRIR/VSCodroid-Neo/blob/include-popup/PRIVACY.md")
                     }
                     .setNegativeButton(getString(R.string.dialog_ok), null)
                     .show()
