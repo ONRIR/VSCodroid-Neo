@@ -75,9 +75,19 @@ object UpdateDownloader {
         if (!part.renameTo(dest)) throw IOException("Could not save the downloaded file")
     }
 
-    /** Checks the file against the release's published SHA-256, when the release has one. */
+    /**
+     * Checks the file against the release's published SHA-256. Strict: a release without a
+     * checksum file, or one whose checksum cannot be fetched and read, is rejected exactly like
+     * a mismatch: the downloaded file is deleted and Install is never offered. Otherwise a
+     * dropped connection or a release published without its checksum would let an unchecked
+     * file through to the installer.
+     */
     private fun verify(release: UpdateRelease, file: File) {
-        val url = release.shaUrl ?: return
+        val url = release.shaUrl
+        if (url == null) {
+            file.delete()
+            throw IOException("This release has no checksum file, so the download was not trusted and was deleted. Tap Retry.")
+        }
         val expected: String? = try {
             val c = URL(url).openConnection() as HttpURLConnection
             try {
@@ -92,11 +102,9 @@ object UpdateDownloader {
         } catch (e: IOException) {
             null
         }
-        // The release publishes a checksum, so a missing or unreadable one is a failure, not a pass: otherwise a
-        // dropped connection would let an unchecked file through to the installer.
         if (expected == null || expected.length != 64) {
             file.delete()
-            throw IOException("Could not read the release checksum, so the download was not trusted and was deleted. Try again.")
+            throw IOException("Could not read the release checksum, so the download was not trusted and was deleted. Tap Retry.")
         }
         val md = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
@@ -110,7 +118,7 @@ object UpdateDownloader {
         val actual = md.digest().joinToString("") { "%02x".format(it) }
         if (actual != expected) {
             file.delete()
-            throw IOException("The downloaded file did not match its checksum, so it was deleted. Try again.")
+            throw IOException("The downloaded file did not match its checksum, so it was deleted. Tap Retry.")
         }
     }
 }

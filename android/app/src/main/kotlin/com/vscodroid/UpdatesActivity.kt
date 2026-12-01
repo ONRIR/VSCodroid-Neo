@@ -243,9 +243,22 @@ class UpdatesActivity : AppCompatActivity() {
                     button.setOnClickListener { install(file) }
                 } else {
                     val have = UpdateDownloader.partFile(file).let { if (it.exists()) it.length() else 0L }
-                    info.text = if (err is UpdateDownloader.Cancelled) "Paused. ${sizeText(have)} of ${sizeText(r.apkSize)} saved."
-                    else "Stopped: ${err.message ?: err.javaClass.simpleName}. ${sizeText(have)} saved, it will continue from there."
-                    button.text = "Resume download"
+                    when {
+                        err is UpdateDownloader.Cancelled -> {
+                            info.text = "Paused. ${sizeText(have)} of ${sizeText(r.apkSize)} saved."
+                            button.text = "Resume download"
+                        }
+                        have > 0 -> {
+                            info.text = "Stopped: ${err.message ?: err.javaClass.simpleName}. ${sizeText(have)} saved, it will continue from there."
+                            button.text = "Resume download"
+                        }
+                        else -> {
+                            // Nothing kept (the download was rejected and deleted, e.g. a checksum
+                            // failure), so there is nothing to resume: start over with Retry.
+                            info.text = "Stopped: ${err.message ?: err.javaClass.simpleName}"
+                            button.text = "Retry"
+                        }
+                    }
                     button.setOnClickListener { confirmAndStart(r, file, info, bar, button) }
                 }
             }
