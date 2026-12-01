@@ -87,6 +87,10 @@ internal fun MainActivity.injectBridgeToken() {
         injectClipboardReadFallback()
         // Keeps a downloaded blob readable long enough to be saved, and names it
         injectDownloadCapture()
+        // Save As > Local: removes the file-picker APIs the WebView half-provides
+        if (com.vscodroid.util.NeoFlags.isOn(this, com.vscodroid.util.NeoFlags.SAVE_AS_LOCAL_FIX)) {
+            injectNoFilePickerApis()
+        }
         // Open in Browser, SSH keys and About are contributed by the bundled bridge
         // extension, which registers them through the extension API and reaches Android
         // over the relay below. They cannot be injected from here: the workbench is an
@@ -208,6 +212,39 @@ internal fun MainActivity.injectTerminalCompositionCSS() {
                 '  top: 0 !important;' +
                 '}';
             document.head.appendChild(style);
+        })();
+        """.trimIndent(),
+        null
+    )
+}
+
+/**
+ * Makes Save As > "Show Local" reach the editor's download fallback.
+ *
+ * The workbench decides whether it can use the browser's file pickers by looking
+ * for `showDirectoryPicker` alone, and then calls `showSaveFilePicker` inside a
+ * try/catch that returns without a word on any failure. A WebView that has the one
+ * and not the other (reproduced in a desktop browser: nothing happens, no dialog, no
+ * error) therefore does nothing at all. With all three removed the editor takes its
+ * "unsupported browser" path instead: it hands the current file to a download link,
+ * which [injectDownloadCapture] turns into Android's create-document dialog.
+ *
+ * The result is a copy saved where the user picks, not a re-pointed tab. The
+ * pickers are only ever read by the workbench's own save and open dialogs, which
+ * read them again on every call, so removing them after start-up is enough.
+ */
+internal fun MainActivity.injectNoFilePickerApis() {
+    webView?.evaluateJavascript(
+        """
+        (function() {
+            ['showDirectoryPicker', 'showSaveFilePicker', 'showOpenFilePicker'].forEach(function(name) {
+                try { delete window[name]; } catch (e) { /* handled below */ }
+                if (typeof window[name] === 'function') {
+                    try {
+                        Object.defineProperty(window, name, { value: undefined, configurable: true, writable: true });
+                    } catch (e) { /* the page keeps its own */ }
+                }
+            });
         })();
         """.trimIndent(),
         null

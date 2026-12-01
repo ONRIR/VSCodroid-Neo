@@ -1,0 +1,26 @@
+package com.vscodroid.util
+
+import android.content.Context
+
+/**
+ * Switches for the two behaviours added in the Neo test builds. Each one defaults
+ * to on and is read from the preferences file `neo_flags`, so a switch can be turned
+ * off without a new build (`adb shell run-as com.vscodroid ...` or by clearing the
+ * file), and each lives in its own commit so it can also be reverted whole.
+ */
+internal object NeoFlags {
+    private const val FILE = "neo_flags"
+
+    /** Save As > Local falls back to the editor's download path instead of failing silently. */
+    const val SAVE_AS_LOCAL_FIX = "save_as_local_fix"
+
+    /** Per-save write-back diagnostics: a notice and a log line per save. */
+    const val SAF_WRITE_DIAG = "saf_write_diag"
+
+    fun isOn(context: Context, key: String): Boolean =
+        try {
+            context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(key, true)
+        } catch (e: Exception) {
+            true
+        }
+}
