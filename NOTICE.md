@@ -246,6 +246,8 @@ Each is unmodified, from Open VSX, and carries its own LICENSE.txt inside its fo
 
 - Neo Mono Black, Neo Graphite, Neo Clay, Neo Midnight and Neo Paper (onrir.neo-themes), original work for this project, MIT. They only borrow the general mood of other tools and use no logo, name or palette file from any of them.
 - VSCodroid Neo C++ Libraries (onrir.neo-libraries), original work for this project, MIT. A small screen that runs neolib.py.
+- VSCodroid Neo Packages hub (onrir.neo-hub), original work for this project, MIT. A manifest-only extension that owns the single Packages icon in the sidebar; the C++ Libraries and Packages views sit in it.
+- Library search in VSCodroid Neo C++ Libraries (search.js): asks the GitHub search API for repositories and reads the vcpkg ports list from https://vcpkg.roundtrip.dev (a third-party copy of the vcpkg ports data, cached on the phone for 7 days). Results only point to a project and are marked not verified; the install uses the same checked GitHub path as any other library.
 - VSCodroid Neo Packages (onrir.neo-packages), original work for this project, MIT. Lists, installs and removes pip and npm packages and offers a quick fix for a missing import.
 - headers.json in VSCodroid Neo C++ Libraries: a table of header file names and the Termux package that holds each, made from the public Termux package file list (termux-main Contents). Only names, no Termux files are copied.
 - Dracula Official (dracula-theme.theme-dracula 2.25.1), MIT, unmodified, from Open VSX.
