@@ -790,8 +790,12 @@ internal const val FORCED_REMOVAL_CONFIRM_MS = 45_000L
  * lets Refresh do what it always did.
  */
 internal fun MainActivity.startRefreshSync(): Boolean {
-    val watched = watchedSafFolder ?: return false
-    if (syncingFolder != null) return false
+    val watched = watchedSafFolder
+    if (watched == null || syncingFolder != null) {
+        val why = if (watched == null) "no phone folder is open here" else "a sync is already running"
+        runOnUiThread { AppNotices.showNotice(applicationContext, "Refresh: $why", Toast.LENGTH_SHORT) }
+        return false
+    }
     runOnUiThread { openSafFolder(watched.second, navigate = false, refresh = true) }
     return true
 }

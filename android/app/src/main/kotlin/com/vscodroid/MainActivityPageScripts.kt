@@ -258,8 +258,9 @@ internal fun MainActivity.injectNoFilePickerApis() {
 /**
  * Makes the Explorer's Refresh button also re-sync the phone folder that is open.
  *
- * A capture-phase click listener on the "Refresh Explorer" button. It does not stop
- * the click. When Android says a sync was started it sets a busy flag, and when the
+ * A capture-phase listener on the "Refresh Explorer" button, for click, the editor's own
+ * touch tap gesture (what a finger produces; no click follows it) and touchend. It does not
+ * stop the press. When Android says a sync was started it sets a busy flag, and when the
  * sync is over Android calls `__neoRefreshDone`, which clicks Refresh once more (the
  * flag keeps that click from starting another sync) so the tree shows what the sync
  * brought in. With no phone folder open the bridge answers false and Refresh behaves
@@ -274,16 +275,23 @@ internal fun MainActivity.injectRefreshSyncsPhone() {
             var busy = false;
             var reclick = false;
             var lastBtn = null;
-            document.addEventListener('click', function(e) {
+            var lastAt = 0;
+            function onPress(e) {
                 var t = e.target;
                 var btn = t && t.closest ? t.closest('a.action-label[aria-label="Refresh Explorer"]') : null;
                 if (!btn || reclick || busy) return;
+                var now = Date.now();
+                if (now - lastAt < 700) return;
+                lastAt = now;
                 var token = (window.__vscodroid || {}).authToken;
                 if (!token || typeof AndroidBridge === 'undefined') return;
                 var started = false;
                 try { started = AndroidBridge.syncOpenDeviceFolder(token) === true; } catch (err) { started = false; }
                 if (started) { busy = true; lastBtn = btn; }
-            }, true);
+            }
+            document.addEventListener('click', onPress, true);
+            document.addEventListener('-monaco-gesturetap', onPress, true);
+            document.addEventListener('touchend', onPress, true);
             window.__neoRefreshDone = function() {
                 busy = false;
                 var btn = lastBtn && lastBtn.isConnected ? lastBtn

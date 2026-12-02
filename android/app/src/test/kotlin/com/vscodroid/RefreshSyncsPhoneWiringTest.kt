@@ -34,6 +34,8 @@ class RefreshSyncsPhoneWiringTest {
         assertTrue(script.contains("Refresh Explorer"), "the Refresh Explorer button is no longer targeted")
         assertTrue(script.contains("AndroidBridge.syncOpenDeviceFolder(token)"), "the script does not call the bridge method")
         assertTrue(!script.contains("stopPropagation") && !script.contains("preventDefault"), "the click must still reach the Explorer")
+        assertTrue(script.contains("-monaco-gesturetap"), "a finger tap produces the editor's tap gesture and no click, so it must be listened for")
+        assertTrue(script.contains("touchend"), "the touchend fallback is gone")
         assertTrue(script.contains("reclick"), "the re-click guard is gone, so the refresh could loop")
     }
 
