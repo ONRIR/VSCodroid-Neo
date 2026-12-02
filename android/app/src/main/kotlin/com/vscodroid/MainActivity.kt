@@ -3149,6 +3149,7 @@ class MainActivity : AppCompatActivity(), BlockingNoticeHost {
             // reachable and the missing hop reachable with it.
             onOpenFolderPicker = { runOnUiThread { openFolderPicker() } },
             onOpenRecentFolder = { uri -> runOnUiThread { openRecentSafFolder(uri) } },
+            onSyncOpenDeviceFolder = { startRefreshSync() },
             onShowAbout = { runOnUiThread { showAboutDialog() } },
             // The preference is the record and is flipped here, on the bridge
             // thread, which runs one call at a time, so two quick toggles each read

@@ -373,6 +373,15 @@ fun openFolderPicker(authToken: String)
 // and reloads the workbench on the new path.
 ```
 
+```kotlin
+@JavascriptInterface
+fun syncOpenDeviceFolder(authToken: String): Boolean
+// Re-syncs the phone folder that is open, by the same rules as opening it
+// (new and changed files come in, unsent editor edits go out). Called by the
+// page script behind the Explorer's Refresh button. Returns true when a sync
+// was started, false when no phone folder is open or one is already running.
+```
+
 There is no `openFilePicker` and no `requestStoragePermission`. Individual files are
 not opened through a picker at all: a `content://` URI has no POSIX path and the
 server only ever sees POSIX paths. And there is no `MANAGE_EXTERNAL_STORAGE` in the

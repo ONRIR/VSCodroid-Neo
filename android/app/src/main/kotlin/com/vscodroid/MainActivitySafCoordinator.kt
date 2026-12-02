@@ -132,7 +132,12 @@ internal fun MainActivity.handleSafFolderSelected(uri: Uri) = openSafFolder(uri,
  *   Recent, the Get Started list and Open Folder reach a mirror: reloading
  *   would throw away the page the user just opened.
  */
-internal fun MainActivity.openSafFolder(uri: Uri, navigate: Boolean, adoptedPath: String? = null) {
+internal fun MainActivity.openSafFolder(
+    uri: Uri,
+    navigate: Boolean,
+    adoptedPath: String? = null,
+    refresh: Boolean = false,
+) {
     if (!safManager.claimMirrorOpen(safManager.getMirrorDir(uri))) {
         AppNotices.showNotice(this, R.string.saf_folder_unavailable, Toast.LENGTH_LONG)
         return
@@ -190,7 +195,7 @@ internal fun MainActivity.openSafFolder(uri: Uri, navigate: Boolean, adoptedPath
             // exists to end. Decided inside the try so the finally releases
             // both the marker and the lock.
             if (adoptionIsStale(
-                    navigate,
+                    navigate || refresh,
                     watchedSafFolder?.first?.name,
                     openWorkspaceFolder,
                     adoptedPath,
@@ -304,6 +309,9 @@ internal fun MainActivity.openSafFolder(uri: Uri, navigate: Boolean, adoptedPath
 
 
             dialog.dismiss()
+            if (refresh) {
+                AppNotices.showNotice(applicationContext, "Phone folder synced", Toast.LENGTH_SHORT)
+            }
 
             // Reload VS Code with the mirror, or with the workspace it holds,
             // by the folder's own name where that is safe. The listing and the
@@ -458,6 +466,8 @@ internal fun MainActivity.openSafFolder(uri: Uri, navigate: Boolean, adoptedPath
             // rather than one to introduce.
             if (syncingFolder == uri) syncingFolder = null
             deviceFolderOpens.unlock()
+            // Always, so the page's Refresh never stays waiting on a sync that failed.
+            if (refresh) notifyRefreshSyncDone()
         }
     }
 }
@@ -771,3 +781,26 @@ fun MainActivity.openRecentSafFolder(uri: Uri) {
 
 /** The maximum lifetime of a native removal confirmation, independent of RPC timing. */
 internal const val FORCED_REMOVAL_CONFIRM_MS = 45_000L
+
+/**
+ * The Explorer Refresh button's request: re-sync the phone folder that is open.
+ *
+ * Runs on the bridge thread, so it only reads the two volatile markers and hands
+ * the work to the main thread. False means nothing was started, and the page then
+ * lets Refresh do what it always did.
+ */
+internal fun MainActivity.startRefreshSync(): Boolean {
+    val watched = watchedSafFolder ?: return false
+    if (syncingFolder != null) return false
+    runOnUiThread { openSafFolder(watched.second, navigate = false, refresh = true) }
+    return true
+}
+
+/** Tells the page the re-sync is over, so it can refresh the Explorer once. */
+internal fun MainActivity.notifyRefreshSyncDone() {
+    if (isDestroyed) return
+    webView?.evaluateJavascript(
+        "window.__neoRefreshDone && window.__neoRefreshDone();",
+        null
+    )
+}

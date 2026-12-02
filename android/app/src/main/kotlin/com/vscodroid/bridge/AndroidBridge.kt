@@ -602,6 +602,8 @@ class AndroidBridge(
     private val onMinimize: () -> Unit,
     private val onOpenFolderPicker: () -> Unit = {},
     private val onOpenRecentFolder: (Uri) -> Unit = {},
+    /** Starts a re-sync of the open phone folder. True when one was started. */
+    private val onSyncOpenDeviceFolder: () -> Boolean = { false },
     private val onShowAbout: () -> Unit = {},
     /** Flips and persists whether the Extra Key Row is hidden, answering the new state. */
     private val onToggleExtraKeyRow: () -> Boolean = { false },
@@ -973,6 +975,18 @@ class AndroidBridge(
         if (!security.validateToken(authToken)) return
         Logger.i(tag, "Opening SAF folder picker")
         onOpenFolderPicker()
+    }
+
+    /**
+     * Re-syncs the phone folder that is open, with the same rules as opening it.
+     * Answers true when a sync was started and false when there was nothing to sync
+     * (no phone folder open, or one already running).
+     */
+    @JavascriptInterface
+    fun syncOpenDeviceFolder(authToken: String): Boolean {
+        if (!security.validateToken(authToken)) return false
+        Logger.i(tag, "Refresh asked for a re-sync of the open device folder")
+        return onSyncOpenDeviceFolder()
     }
 
     /**

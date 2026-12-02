@@ -17,6 +17,9 @@ internal object NeoFlags {
     /** Per-save write-back diagnostics: a notice and a log line per save. */
     const val SAF_WRITE_DIAG = "saf_write_diag"
 
+    /** The Explorer Refresh button also re-syncs the open phone folder. */
+    const val REFRESH_SYNCS_PHONE = "refresh_syncs_phone"
+
     fun isOn(context: Context, key: String): Boolean =
         try {
             context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(key, true)

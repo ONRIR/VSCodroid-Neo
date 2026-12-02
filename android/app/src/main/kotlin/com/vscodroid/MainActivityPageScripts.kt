@@ -91,6 +91,10 @@ internal fun MainActivity.injectBridgeToken() {
         if (com.vscodroid.util.NeoFlags.isOn(this, com.vscodroid.util.NeoFlags.SAVE_AS_LOCAL_FIX)) {
             injectNoFilePickerApis()
         }
+        // Explorer Refresh also re-syncs the open phone folder
+        if (com.vscodroid.util.NeoFlags.isOn(this, com.vscodroid.util.NeoFlags.REFRESH_SYNCS_PHONE)) {
+            injectRefreshSyncsPhone()
+        }
         // Open in Browser, SSH keys and About are contributed by the bundled bridge
         // extension, which registers them through the extension API and reaches Android
         // over the relay below. They cannot be injected from here: the workbench is an
@@ -245,6 +249,49 @@ internal fun MainActivity.injectNoFilePickerApis() {
                     } catch (e) { /* the page keeps its own */ }
                 }
             });
+        })();
+        """.trimIndent(),
+        null
+    )
+}
+
+/**
+ * Makes the Explorer's Refresh button also re-sync the phone folder that is open.
+ *
+ * A capture-phase click listener on the "Refresh Explorer" button. It does not stop
+ * the click. When Android says a sync was started it sets a busy flag, and when the
+ * sync is over Android calls `__neoRefreshDone`, which clicks Refresh once more (the
+ * flag keeps that click from starting another sync) so the tree shows what the sync
+ * brought in. With no phone folder open the bridge answers false and Refresh behaves
+ * as it always did. Installed once per page; the guard is on `window`.
+ */
+internal fun MainActivity.injectRefreshSyncsPhone() {
+    webView?.evaluateJavascript(
+        """
+        (function() {
+            if (window.__neoRefreshInstalled) return;
+            window.__neoRefreshInstalled = true;
+            var busy = false;
+            var reclick = false;
+            var lastBtn = null;
+            document.addEventListener('click', function(e) {
+                var t = e.target;
+                var btn = t && t.closest ? t.closest('a.action-label[aria-label="Refresh Explorer"]') : null;
+                if (!btn || reclick || busy) return;
+                var token = (window.__vscodroid || {}).authToken;
+                if (!token || typeof AndroidBridge === 'undefined') return;
+                var started = false;
+                try { started = AndroidBridge.syncOpenDeviceFolder(token) === true; } catch (err) { started = false; }
+                if (started) { busy = true; lastBtn = btn; }
+            }, true);
+            window.__neoRefreshDone = function() {
+                busy = false;
+                var btn = lastBtn && lastBtn.isConnected ? lastBtn
+                    : document.querySelector('a.action-label[aria-label="Refresh Explorer"]');
+                if (!btn) return;
+                reclick = true;
+                try { btn.click(); } finally { reclick = false; }
+            };
         })();
         """.trimIndent(),
         null
