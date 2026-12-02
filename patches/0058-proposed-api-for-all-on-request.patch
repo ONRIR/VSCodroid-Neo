@@ -1,0 +1,29 @@
+Let every extension use the proposed APIs its own manifest declares, behind a switch.
+
+The workbench strips the proposed APIs an extension declares unless the server names that extension in
+--enable-proposed-api. Neo names three (Python, Jupyter, Jupyter Renderers). code-server removes the check
+altogether, which lets many more extensions from Open VSX activate. This does the same for the extensions'
+own declarations only: an extension that declares no proposal still gets none.
+
+The bare flag (no id) is documented to do this, but the web server hands the workbench a list holding one
+empty string for it, so the list is not empty and the check stays on. A sentinel id is explicit instead:
+server.js names it only while the Neo switch proposed_api_all is on (default on), and the workbench reads it
+here. With the switch off nothing differs from before.
+
+UNTESTED on a phone.
+
+diff --git a/src/vs/workbench/services/extensions/common/extensionsProposedApi.ts b/src/vs/workbench/services/extensions/common/extensionsProposedApi.ts
+--- a/src/vs/workbench/services/extensions/common/extensionsProposedApi.ts
++++ b/src/vs/workbench/services/extensions/common/extensionsProposedApi.ts
+@@ -31,7 +31,10 @@ export class ExtensionsProposedApi {
+ 
+ 		this._envEnabledExtensions = new Set((_environmentService.extensionEnabledProposedApi ?? []).map(id => ExtensionIdentifier.toKey(id)));
+ 
+-		this._envEnablesProposedApiForAll =
++		// VSCodroid Neo: the server names this sentinel in --enable-proposed-api only while the "proposed API for
++		// all extensions" switch is on. It lets every extension use the proposals its own manifest declares,
++		// the way code-server does; an extension that declares nothing still gets nothing.
++		this._envEnablesProposedApiForAll = this._envEnabledExtensions.has('neo-all-proposed-api') ||
+ 			!_environmentService.isBuilt || // always allow proposed API when running out of sources
+ 			(_environmentService.isExtensionDevelopment && productService.quality !== 'stable') || // do not allow proposed API against stable builds when developing an extension
+ 			(this._envEnabledExtensions.size === 0 && Array.isArray(_environmentService.extensionEnabledProposedApi)); // always allow proposed API if --enable-proposed-api is provided without extension ID

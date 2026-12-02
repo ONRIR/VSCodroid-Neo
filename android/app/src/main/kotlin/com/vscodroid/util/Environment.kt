@@ -310,6 +310,9 @@ object Environment {
             // server.js pins the sign-in callback intent to it. packageName and
             // not a literal, because a debug build carries the `.debug` suffix.
             "VSCODROID_PACKAGE" to context.packageName,
+            // Neo switch proposed_api_all, read by server.js (see patch 0058).
+            "VSCODROID_NEO_PROPOSED_API_ALL" to
+                if (NeoFlags.isOn(context, NeoFlags.PROPOSED_API_ALL)) "1" else "0",
         )
 
         // The variable requests reads, and what makes a CA the device owner

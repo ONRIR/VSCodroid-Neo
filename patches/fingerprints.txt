@@ -470,3 +470,5 @@
 0055 webworker iframe connect-src|out/vs/workbench/services/extensions/worker/webWorkerExtensionHostIframe.html|connect-src 'self' https: wss: http://localhost:* ws://localhost:*;
 0056 suggest keep keyboard pick|out/vs/code/browser/workbench/workbench.js|this._rememberKeyboardPick()
 0057 gear menu about|out/vs/code/browser/workbench/workbench.js|9_about
+# Proposed APIs for every extension that declares them, only when server.js names the sentinel.
+0058 proposed api for all on request|out/vs/code/browser/workbench/workbench.js|neo-all-proposed-api

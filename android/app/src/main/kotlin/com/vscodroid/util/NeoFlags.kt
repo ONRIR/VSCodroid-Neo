@@ -20,6 +20,9 @@ internal object NeoFlags {
     /** The Explorer Refresh button also re-syncs the open phone folder. */
     const val REFRESH_SYNCS_PHONE = "refresh_syncs_phone"
 
+    /** Every extension may use the proposed APIs its own manifest declares (code-server style). Read when the server starts. */
+    const val PROPOSED_API_ALL = "proposed_api_all"
+
     fun isOn(context: Context, key: String): Boolean =
         try {
             context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(key, true)

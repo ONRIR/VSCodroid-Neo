@@ -912,6 +912,14 @@ if (!fs.existsSync(rehEntryPoint)) {
         '--log', LOG_LEVEL
     ];
 
+    // Neo switch proposed_api_all (NeoFlags, default on): every extension may use the proposed APIs its
+    // own manifest declares, as in code-server. The bare flag cannot say it (the web server hands the
+    // workbench [''] for it), so patch 0058 reads this id. Unset or anything but "1" leaves the three
+    // named extensions above as the only ones.
+    if (process.env.VSCODROID_NEO_PROPOSED_API_ALL === '1') {
+        serverArgs.push('--enable-proposed-api', 'neo-all-proposed-api');
+    }
+
     if (SOCKET_PATH) serverArgs.push('--socket-path', SOCKET_PATH);
 
     // Forward relevant CLI args

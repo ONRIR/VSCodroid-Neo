@@ -898,6 +898,7 @@ Added by `server.js` itself, not passed from Kotlin:
   from it. Only a key that is APPLICATION-scoped *and* read by the workbench cannot be
   defaulted there. See `Environment.getMachineSettingsPath`.
 - `--enable-proposed-api` for `ms-python.python`, `ms-toolsai.jupyter` and `ms-toolsai.jupyter-renderers`, one flag per id: the workbench strips the proposed APIs an extension declares unless the server names it. The Python extension, which declares nine, then fails to activate at its first read of one (`testObserver`). Without theirs the Jupyter extensions fail the same way (`notebookKernelSource`), which leaves the kernel picker empty, and the workbench drops their notebook static preloads (`contribNotebookStaticPreloads`). The ids are the point: the flag with no id turns the check off for every extension on the phone.
+- Neo switch `proposed_api_all` (default on, `neo_flags` preferences file): the app sets `VSCODROID_NEO_PROPOSED_API_ALL=1` and server.js adds one more `--enable-proposed-api neo-all-proposed-api`. Patch 0058 reads that id and lets every extension use the proposals its own manifest declares, as code-server does. An extension that declares none still gets none. Off (`0`): only the three ids above.
 
 ⚠️ **An argument not handled explicitly by `server.js` is dropped silently.** Adding a flag to
 the Kotlin command line and expecting the editor server to see it is the trap here,

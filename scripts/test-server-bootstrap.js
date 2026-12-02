@@ -108,10 +108,11 @@ function proxyAnswers(port) {
     });
 }
 
-function boot(dir) {
+function boot(dir, extraEnv = {}) {
     const result = spawnSync(process.execPath, [path.join(dir, 'server.js'), '--host=127.0.0.1'], {
         encoding: 'utf8',
         timeout: 20_000,
+        env: { ...process.env, VSCODROID_NEO_PROPOSED_API_ALL: '', ...extraEnv },
     });
     return { ...result, output: `${result.stdout || ''}${result.stderr || ''}` };
 }
@@ -450,6 +451,21 @@ if (process.getuid && process.getuid() !== 0) {
         !argv.some((arg) => /^--enable-proposed-api=/.test(arg)),
         `a joined form of the flag appears beside the separate one: ${JSON.stringify(argv)}`,
     );
+
+    // Neo switch proposed_api_all: with VSCODROID_NEO_PROPOSED_API_ALL=1 one more id is named, the sentinel
+    // patch 0058 reads; the three named extensions stay.
+    const dirOn = fixture(UPSTREAM, {
+        serverMain: "require('fs').writeFileSync(require('path').join(__dirname, 'argv.json'), " +
+            'JSON.stringify(process.argv.slice(2)));\n',
+    });
+    boot(dirOn, { VSCODROID_NEO_PROPOSED_API_ALL: '1' });
+    const argvOn = JSON.parse(fs.readFileSync(path.join(dirOn, 'vscode-reh', 'out', 'argv.json'), 'utf8'));
+    assert.deepStrictEqual(
+        argvOn.reduce((acc, arg, i) => (arg === '--enable-proposed-api' ? [...acc, argvOn[i + 1]] : acc), []),
+        ['ms-python.python', 'ms-toolsai.jupyter', 'ms-toolsai.jupyter-renderers', 'neo-all-proposed-api'],
+        `switch on: the sentinel id must follow the three named ones: ${JSON.stringify(argvOn)}`,
+    );
+    fs.rmSync(dirOn, { recursive: true, force: true });
     fs.rmSync(dir, { recursive: true, force: true });
 }
 
