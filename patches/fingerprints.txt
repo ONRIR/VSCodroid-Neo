@@ -475,3 +475,6 @@
 # Settings on disk: the server names the user data path only while the switch is on; the page reads it from the construction options.
 0059 settings on disk on request|out/server-main.js|VSCODROID_NEO_SETTINGS_ON_DISK
 0059 settings on disk workbench|out/vs/code/browser/workbench/workbench.js|options.userDataPath
+# Port proxy: the route and its limits are in the new file neoPortProxy.ts, bundled into the server.
+0060 port proxy on request|out/server-main.js|VSCODROID_NEO_PORT_PROXY
+0060 port proxy absproxy|out/server-main.js|absproxy

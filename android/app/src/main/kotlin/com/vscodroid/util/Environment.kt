@@ -316,6 +316,9 @@ object Environment {
             // Neo switch settings_on_disk, read by the editor server (see patch 0059).
             "VSCODROID_NEO_SETTINGS_ON_DISK" to
                 if (NeoFlags.isOn(context, NeoFlags.SETTINGS_ON_DISK)) "1" else "0",
+            // Neo switch port_proxy, read by the editor server (see patch 0060).
+            "VSCODROID_NEO_PORT_PROXY" to
+                if (NeoFlags.isOn(context, NeoFlags.PORT_PROXY)) "1" else "0",
         )
 
         // The variable requests reads, and what makes a CA the device owner

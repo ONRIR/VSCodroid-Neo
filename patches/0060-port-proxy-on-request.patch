@@ -1,0 +1,195 @@
+Add a same-origin port proxy, /proxy/<port>/ and /absproxy/<port>/, behind a switch.
+
+The app's WebView refuses every request from the editor to another loopback port, so a web app running on the
+phone (Vite, React, any dev server) cannot be shown in a tab inside the editor. This adds the route code-server
+has for it: /proxy/<port>/rest forwards to 127.0.0.1:<port>/rest with the prefix removed, /absproxy/<port>/rest
+with it kept, for plain requests of any method and for WebSocket upgrades (hot reload).
+
+Limits, all in src/vs/server/node/neoPortProxy.ts:
+ - loopback only, ports 1024 to 65535, never the app's own listener (VSCODROID_PORT), which would loop;
+ - behind the same connection token as the rest of the server; a request without it gets 403;
+ - the editor's vscode-tkn cookie is removed before the request reaches the dev server;
+ - redirects and absolute links inside a page are not rewritten, so an app that links to "/x" needs its base
+   set to /proxy/<port>/ or /absproxy/<port>/ (the same limit code-server has);
+ - the VSCODE_PROXY_URI variable of code-server's patch is not added.
+
+Switch: VSCODROID_NEO_PORT_PROXY=1, set by the app while NeoFlags port_proxy is on (default on). Read when the
+server starts. Off: the route does not exist and the server answers as before.
+
+The route logic (matching, port limits, cookie removal, POST bodies, an unreachable port, a WebSocket echo) was
+run against local servers with node and compiled under tsc strict. The workbench and the WebView were not.
+
+UNTESTED on a phone.
+
+diff --git a/src/vs/server/node/remoteExtensionHostAgentServer.ts b/src/vs/server/node/remoteExtensionHostAgentServer.ts
+--- a/src/vs/server/node/remoteExtensionHostAgentServer.ts
++++ b/src/vs/server/node/remoteExtensionHostAgentServer.ts
+@@ -38,6 +38,7 @@ import { determineServerConnectionToken, requestHasValidConnectionToken as httpR
+ import { IServerEnvironmentService, ServerParsedArgs } from './serverEnvironmentService.js';
+ import { IServerLifetimeService } from './serverLifetimeService.js';
+ import { getRemoteResourceResponseHeaders } from './remoteResourceResponse.js';
++import { neoProxyTarget, proxyHttp, proxyUpgrade } from './neoPortProxy.js';
+ import { setupServerServices, SocketServer } from './serverServices.js';
+ import { CacheControl, serveError, serveFile, WebClientServer } from './webClientServer.js';
+ const require = createRequire(import.meta.url);
+@@ -112,7 +113,35 @@ class RemoteExtensionHostAgentServer extends Disposable implements IServerAPI {
+ 		this._reconnectionGraceTime = this._environmentService.reconnectionGraceTime;
+ 	}
+ 
++	/**
++	 * VSCodroid Neo: the port proxy (/proxy/<port>/ and /absproxy/<port>/), only while the app's switch port_proxy
++	 * is on. Behind the connection token like the rest of the server. The port of the app's own listener is
++	 * refused, which would loop the request back here.
++	 */
++	private _neoProxyTarget(req: http.IncomingMessage) {
++		if (process.env['VSCODROID_NEO_PORT_PROXY'] !== '1') {
++			return undefined;
++		}
++		const target = neoProxyTarget(req.url, this._serverBasePath ?? '/', Number(process.env['VSCODROID_PORT']) || undefined);
++		if (!target) {
++			return undefined;
++		}
++		const parsedUrl = parseRequestUrl(req.url!);
++		if (!parsedUrl || !httpRequestHasValidConnectionToken(this._connectionToken, req, parsedUrl.searchParams)) {
++			return null;
++		}
++		return target;
++	}
++
+ 	public async handleRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
++		const neoProxy = this._neoProxyTarget(req);
++		if (neoProxy === null) {
++			return serveError(req, res, 403, `Forbidden.`);
++		}
++		if (neoProxy) {
++			return proxyHttp(req, res, neoProxy);
++		}
++
+ 		// Only serve GET requests
+ 		if (req.method !== 'GET') {
+ 			return serveError(req, res, 405, `Unsupported method ${req.method}`);
+@@ -215,6 +244,15 @@ class RemoteExtensionHostAgentServer extends Disposable implements IServerAPI {
+ 	}
+ 
+ 	public handleUpgrade(req: http.IncomingMessage, socket: net.Socket) {
++		const neoProxy = this._neoProxyTarget(req);
++		if (neoProxy === null) {
++			socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
++			return;
++		}
++		if (neoProxy) {
++			return proxyUpgrade(req, socket, neoProxy);
++		}
++
+ 		let reconnectionToken = generateUuid();
+ 		let isReconnection = false;
+ 		let skipWebSocketFrames = false;
+diff --git a/src/vs/server/node/neoPortProxy.ts b/src/vs/server/node/neoPortProxy.ts
+new file mode 100644
+--- /dev/null
++++ b/src/vs/server/node/neoPortProxy.ts
+@@ -0,0 +1,104 @@
++/*---------------------------------------------------------------------------------------------
++ * VSCodroid Neo: same-origin proxy to a dev server on this phone. Modelled on code-server's
++ * /proxy/<port> route. Not part of Microsoft's VS Code.
++ *--------------------------------------------------------------------------------------------*/
++
++import * as http from 'http';
++import * as net from 'net';
++
++/**
++ * `/proxy/<port>/rest` is forwarded with the prefix removed, `/absproxy/<port>/rest` with it kept.
++ * Only ports 1024 to 65535 are named, and never the port the editor itself is served on, which
++ * would loop the request back into this server.
++ */
++export interface INeoProxyTarget {
++	readonly port: number;
++	readonly path: string;
++}
++
++const ROUTE = /^\/(proxy|absproxy)\/(\d{1,5})(\/[^?]*)?(\?.*)?$/;
++
++export function neoProxyTarget(url: string | undefined, basePath: string, ownPort: number | undefined): INeoProxyTarget | undefined {
++	if (!url) {
++		return undefined;
++	}
++	let rest = url;
++	if (basePath && basePath !== '/' && rest.startsWith(basePath)) {
++		rest = '/' + rest.substring(basePath.length);
++	}
++	const match = ROUTE.exec(rest);
++	if (!match) {
++		return undefined;
++	}
++	const port = Number(match[2]);
++	if (!Number.isInteger(port) || port < 1024 || port > 65535 || port === ownPort) {
++		return undefined;
++	}
++	const tail = (match[3] ?? '/') + (match[4] ?? '');
++	return { port, path: match[1] === 'absproxy' ? rest : tail };
++}
++
++/** The cookies the dev server may see: everything except the editor's connection token. */
++export function stripTokenCookie(cookie: string | undefined): string | undefined {
++	if (!cookie) {
++		return undefined;
++	}
++	const kept = cookie.split(';').map(c => c.trim()).filter(c => c.length > 0 && !/^vscode-tkn=/.test(c));
++	return kept.length ? kept.join('; ') : undefined;
++}
++
++function forwardHeaders(headers: http.IncomingHttpHeaders, port: number): http.OutgoingHttpHeaders {
++	const out: http.OutgoingHttpHeaders = { ...headers, host: `127.0.0.1:${port}` };
++	const cookie = stripTokenCookie(headers.cookie);
++	if (cookie) {
++		out.cookie = cookie;
++	} else {
++		delete out.cookie;
++	}
++	return out;
++}
++
++export function proxyHttp(req: http.IncomingMessage, res: http.ServerResponse, target: INeoProxyTarget): void {
++	const upstream = http.request({
++		host: '127.0.0.1', port: target.port, method: req.method, path: target.path,
++		headers: forwardHeaders(req.headers, target.port)
++	}, upRes => {
++		res.writeHead(upRes.statusCode ?? 502, upRes.headers);
++		upRes.pipe(res);
++	});
++	upstream.on('error', () => {
++		if (!res.headersSent) {
++			res.writeHead(502, { 'Content-Type': 'text/plain' });
++		}
++		res.end('Nothing is listening on that port.');
++	});
++	res.on('close', () => upstream.destroy());
++	req.pipe(upstream);
++}
++
++export function proxyUpgrade(req: http.IncomingMessage, socket: net.Socket, target: INeoProxyTarget): void {
++	const upstream = net.connect(target.port, '127.0.0.1');
++	const fail = () => {
++		socket.destroy();
++		upstream.destroy();
++	};
++	upstream.on('error', fail);
++	socket.on('error', fail);
++	upstream.on('connect', () => {
++		const headers = forwardHeaders(req.headers, target.port);
++		let head = `${req.method} ${target.path} HTTP/1.1\r\n`;
++		for (const [name, value] of Object.entries(headers)) {
++			if (value === undefined) {
++				continue;
++			}
++			for (const v of Array.isArray(value) ? value : [value]) {
++				head += `${name}: ${String(v).replace(/[\r\n]/g, ' ')}\r\n`;
++			}
++		}
++		upstream.write(head + '\r\n');
++		upstream.pipe(socket);
++		socket.pipe(upstream);
++	});
++	upstream.on('close', () => socket.destroy());
++	socket.on('close', () => upstream.destroy());
++}
