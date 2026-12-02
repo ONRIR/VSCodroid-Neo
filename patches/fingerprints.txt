@@ -472,3 +472,6 @@
 0057 gear menu about|out/vs/code/browser/workbench/workbench.js|9_about
 # Proposed APIs for every extension that declares them, only when server.js names the sentinel.
 0058 proposed api for all on request|out/vs/code/browser/workbench/workbench.js|neo-all-proposed-api
+# Settings on disk: the server names the user data path only while the switch is on; the page reads it from the construction options.
+0059 settings on disk on request|out/server-main.js|VSCODROID_NEO_SETTINGS_ON_DISK
+0059 settings on disk workbench|out/vs/code/browser/workbench/workbench.js|options.userDataPath

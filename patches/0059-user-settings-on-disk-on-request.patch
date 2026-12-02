@@ -1,0 +1,100 @@
+Keep the user's settings on the phone's disk instead of in the WebView, behind a switch.
+
+Today the user's settings.json, keybindings and snippets live in the WebView's IndexedDB (scheme
+vscode-userdata), where nothing else on the phone can read or repair them and where clearing the WebView's
+data removes them. This follows code-server's local-storage patch: when the page is given a userDataPath, the
+user's files are the User directory under it, read and written through the remote file system.
+
+Switch: the server hands the page the path only while VSCODROID_NEO_SETTINGS_ON_DISK=1 (NeoFlags
+settings_on_disk, default on). Without it the page gets none and everything is as before. The switch is read
+when the server starts.
+
+Also takes code-server's fix for a race in WorkspaceService: the workspace configuration can finish
+initializing before the workspace object exists, or between its creation and its first use, and the code
+assumed neither. It reads this.workspace in a callback that can run first, and marks the workspace as not
+initialized when it already is. Both are guarded now.
+
+What stays in the WebView: the UI state (layout, open editors, storage). Settings written there before this
+build are not copied; the first start on disk begins with an empty User directory, so the settings go back
+to the defaults once. Turning the switch off shows the old ones again.
+
+Note for 0026, 0027 and 0037: the folder and workspace configuration they change are not touched here; the
+user configuration is a separate object that reads through the same remote file system.
+
+UNTESTED on a phone.
+
+diff --git a/src/vs/workbench/browser/web.api.ts b/src/vs/workbench/browser/web.api.ts
+--- a/src/vs/workbench/browser/web.api.ts
++++ b/src/vs/workbench/browser/web.api.ts
+@@ -324,6 +324,12 @@ export interface IWorkbenchConstructionOptions {
+ 	 */
+ 	readonly initialWorkspaceSettings?: string | null;
+ 
++	/**
++	 * The user data directory of the remote server. When given, the user's settings, keybindings and
++	 * snippets are kept in `User` under it, through the remote file system, in place of the browser's storage.
++	 */
++	readonly userDataPath?: string;
++
+ 	//#endregion
+ 
+ 	//#region Profile options
+diff --git a/src/vs/workbench/services/environment/browser/environmentService.ts b/src/vs/workbench/services/environment/browser/environmentService.ts
+--- a/src/vs/workbench/services/environment/browser/environmentService.ts
++++ b/src/vs/workbench/services/environment/browser/environmentService.ts
+@@ -107,7 +107,14 @@ export class BrowserWorkbenchEnvironmentService implements IBrowserWorkbenchEnvi
+ 	get logFile(): URI { return joinPath(this.windowLogsPath, 'window.log'); }
+ 
+ 	@memoize
+-	get userRoamingDataHome(): URI { return URI.file('/User').with({ scheme: Schemas.vscodeUserData }); }
++	get userRoamingDataHome(): URI {
++		// VSCodroid Neo: with a user data path from the server, the user's files live in that directory on
++		// the phone (through the remote file system); without one, in the WebView as before.
++		const userDataPath = this.options.userDataPath;
++		return userDataPath
++			? joinPath(URI.file(userDataPath).with({ scheme: Schemas.vscodeRemote }), 'User')
++			: URI.file('/User').with({ scheme: Schemas.vscodeUserData });
++	}
+ 
+ 	@memoize
+ 	get argvResource(): URI { return joinPath(this.userRoamingDataHome, 'argv.json'); }
+diff --git a/src/vs/workbench/services/configuration/browser/configurationService.ts b/src/vs/workbench/services/configuration/browser/configurationService.ts
+--- a/src/vs/workbench/services/configuration/browser/configurationService.ts
++++ b/src/vs/workbench/services/configuration/browser/configurationService.ts
+@@ -154,8 +154,10 @@ export class WorkspaceService extends Disposable implements IWorkbenchConfigurat
+ 		this.workspaceConfiguration = this._register(new WorkspaceConfiguration(configurationCache, fileService, uriIdentityService, logService));
+ 		this._register(this.workspaceConfiguration.onDidUpdateConfiguration(fromCache => {
+ 			this.onWorkspaceConfigurationChanged(fromCache).then(() => {
+-				this.workspace.initialized = this.workspaceConfiguration.initialized;
+-				this.checkAndMarkWorkspaceComplete(fromCache);
++				if (this.workspace) { // The workspace may not have been created yet.
++					this.workspace.initialized = this.workspaceConfiguration.initialized;
++					this.checkAndMarkWorkspaceComplete(fromCache);
++				}
+ 			});
+ 		}));
+ 
+@@ -571,6 +573,10 @@ export class WorkspaceService extends Disposable implements IWorkbenchConfigurat
+ 			previousFolders = this.workspace.folders;
+ 			this.workspace.update(workspace);
+ 		} else {
++			// The configuration can become initialized between the workspace being created and this call.
++			if (!workspace.initialized && this.workspaceConfiguration.initialized) {
++				workspace.initialized = true;
++			}
+ 			this.workspace = workspace;
+ 		}
+ 
+diff --git a/src/vs/server/node/webClientServer.ts b/src/vs/server/node/webClientServer.ts
+--- a/src/vs/server/node/webClientServer.ts
++++ b/src/vs/server/node/webClientServer.ts
+@@ -420,6 +420,9 @@ export class WebClientServer {
+ 		const workbenchWebConfiguration = {
+ 			remoteAuthority,
+ 			serverBasePath: basePath,
++			// VSCodroid Neo: only while the settings-on-disk switch is on, the server's user data directory,
++			// so the user's settings, keybindings and snippets live in a file there and not in the WebView.
++			userDataPath: process.env['VSCODROID_NEO_SETTINGS_ON_DISK'] === '1' ? this._environmentService.userDataPath : undefined,
+ 			_wrapWebWorkerExtHostInIframe,
+ 			developmentOptions: { enableSmokeTestDriver: this._environmentService.args['enable-smoke-test-driver'] ? true : undefined, logLevel: this._logService.getLevel() },
+ 			settingsSyncOptions: !this._environmentService.isBuilt && this._environmentService.args['enable-sync'] ? { enabled: true } : undefined,

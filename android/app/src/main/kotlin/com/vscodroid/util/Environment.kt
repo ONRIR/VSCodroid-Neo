@@ -313,6 +313,9 @@ object Environment {
             // Neo switch proposed_api_all, read by server.js (see patch 0058).
             "VSCODROID_NEO_PROPOSED_API_ALL" to
                 if (NeoFlags.isOn(context, NeoFlags.PROPOSED_API_ALL)) "1" else "0",
+            // Neo switch settings_on_disk, read by the editor server (see patch 0059).
+            "VSCODROID_NEO_SETTINGS_ON_DISK" to
+                if (NeoFlags.isOn(context, NeoFlags.SETTINGS_ON_DISK)) "1" else "0",
         )
 
         // The variable requests reads, and what makes a CA the device owner

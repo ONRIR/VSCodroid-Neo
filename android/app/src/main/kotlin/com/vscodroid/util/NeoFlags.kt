@@ -23,6 +23,9 @@ internal object NeoFlags {
     /** Every extension may use the proposed APIs its own manifest declares (code-server style). Read when the server starts. */
     const val PROPOSED_API_ALL = "proposed_api_all"
 
+    /** The user's settings, keybindings and snippets live in the server's user data directory on the phone, not in the WebView. Read when the server starts. */
+    const val SETTINGS_ON_DISK = "settings_on_disk"
+
     fun isOn(context: Context, key: String): Boolean =
         try {
             context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(key, true)
