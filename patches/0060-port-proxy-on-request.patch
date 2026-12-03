@@ -7,7 +7,12 @@ with it kept, for plain requests of any method and for WebSocket upgrades (hot r
 
 Limits, all in src/vs/server/node/neoPortProxy.ts:
  - loopback only, ports 1024 to 65535, never the app's own listener (VSCODROID_PORT), which would loop;
- - behind the same connection token as the rest of the server; a request without it gets 403;
+ - a valid connection token always passes. Without one, a request passes only when the browser reports it
+   comes from the editor's own origin or site (Sec-Fetch-Site same-origin or same-site) and any Referer or
+   Origin it names is this server's own address. The preview frame inside a webview does not get the token
+   cookie, so a strict token gate showed a blank "Forbidden.". A website in a browser is cross-site and gets
+   403. A native app can forge headers, so this is weaker than the token; it can already reach a dev server on
+   its own loopback port directly. The 403 text names the reason (token, fetch site, origin host), never a token;
  - the editor's vscode-tkn cookie is removed before the request reaches the dev server;
  - redirects and absolute links inside a page are not rewritten, so an app that links to "/x" needs its base
    set to /proxy/<port>/ or /absproxy/<port>/ (the same limit code-server has);
@@ -28,7 +33,7 @@ diff --git a/src/vs/server/node/remoteExtensionHostAgentServer.ts b/src/vs/serve
  import { IServerEnvironmentService, ServerParsedArgs } from './serverEnvironmentService.js';
  import { IServerLifetimeService } from './serverLifetimeService.js';
  import { getRemoteResourceResponseHeaders } from './remoteResourceResponse.js';
-+import { neoProxyTarget, proxyHttp, proxyUpgrade } from './neoPortProxy.js';
++import { neoProxyGate, neoProxyTarget, proxyHttp, proxyUpgrade } from './neoPortProxy.js';
  import { setupServerServices, SocketServer } from './serverServices.js';
  import { CacheControl, serveError, serveFile, WebClientServer } from './webClientServer.js';
  const require = createRequire(import.meta.url);
@@ -41,25 +46,25 @@ diff --git a/src/vs/server/node/remoteExtensionHostAgentServer.ts b/src/vs/serve
 +	 * is on. Behind the connection token like the rest of the server. The port of the app's own listener is
 +	 * refused, which would loop the request back here.
 +	 */
-+	private _neoProxyTarget(req: http.IncomingMessage) {
++	private _neoProxyTarget(req: http.IncomingMessage): { port: number; path: string } | { denied: string } | undefined {
 +		if (process.env['VSCODROID_NEO_PORT_PROXY'] !== '1') {
 +			return undefined;
 +		}
-+		const target = neoProxyTarget(req.url, this._serverBasePath ?? '/', Number(process.env['VSCODROID_PORT']) || undefined);
++		const ownPort = Number(process.env['VSCODROID_PORT']) || undefined;
++		const target = neoProxyTarget(req.url, this._serverBasePath ?? '/', ownPort);
 +		if (!target) {
 +			return undefined;
 +		}
 +		const parsedUrl = parseRequestUrl(req.url!);
-+		if (!parsedUrl || !httpRequestHasValidConnectionToken(this._connectionToken, req, parsedUrl.searchParams)) {
-+			return null;
-+		}
-+		return target;
++		const hasToken = !!parsedUrl && httpRequestHasValidConnectionToken(this._connectionToken, req, parsedUrl.searchParams);
++		const gate = neoProxyGate(req.headers, hasToken, ownPort);
++		return gate.ok ? target : { denied: gate.reason };
 +	}
 +
  	public async handleRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
 +		const neoProxy = this._neoProxyTarget(req);
-+		if (neoProxy === null) {
-+			return serveError(req, res, 403, `Forbidden.`);
++		if (neoProxy && 'denied' in neoProxy) {
++			return serveError(req, res, 403, `Forbidden. (port proxy: ${neoProxy.denied})`);
 +		}
 +		if (neoProxy) {
 +			return proxyHttp(req, res, neoProxy);
@@ -73,7 +78,7 @@ diff --git a/src/vs/server/node/remoteExtensionHostAgentServer.ts b/src/vs/serve
  
  	public handleUpgrade(req: http.IncomingMessage, socket: net.Socket) {
 +		const neoProxy = this._neoProxyTarget(req);
-+		if (neoProxy === null) {
++		if (neoProxy && 'denied' in neoProxy) {
 +			socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
 +			return;
 +		}
@@ -88,7 +93,7 @@ diff --git a/src/vs/server/node/neoPortProxy.ts b/src/vs/server/node/neoPortProx
 new file mode 100644
 --- /dev/null
 +++ b/src/vs/server/node/neoPortProxy.ts
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,127 @@
 +/*---------------------------------------------------------------------------------------------
 + * VSCodroid Neo: same-origin proxy to a dev server on this phone. Modelled on code-server's
 + * /proxy/<port> route. Not part of Microsoft's VS Code.
@@ -127,6 +132,29 @@ new file mode 100644
 +	}
 +	const tail = (match[3] ?? '/') + (match[4] ?? '');
 +	return { port, path: match[1] === 'absproxy' ? rest : tail };
++}
++
++/**
++ * Who may use the proxy. A valid connection token always may. Without one, a request is let through when the
++ * browser itself says it comes from the editor's own origin or site (Sec-Fetch-Site, which a web page cannot
++ * set) and, if it names a Referer or Origin, that is this server's own address. This is weaker than the
++ * token: a native app can send any headers. It exists because the preview frame inside a webview does not
++ * get the token cookie. A website opened in a browser is cross-site and is refused.
++ */
++export function neoProxyGate(headers: http.IncomingHttpHeaders, hasValidToken: boolean, ownPort: number | undefined): { ok: boolean; reason: string } {
++	const site = String(headers['sec-fetch-site'] ?? '');
++	const from = String(headers['origin'] ?? headers['referer'] ?? '');
++	let fromHost = '';
++	try {
++		fromHost = from ? new URL(from).host : '';
++	} catch { /* not a URL */ }
++	const reason = `token=${hasValidToken ? 'valid' : 'none'} fetch-site=${site || 'none'} from=${fromHost || 'none'}`;
++	if (hasValidToken) {
++		return { ok: true, reason };
++	}
++	const sameSite = site === 'same-origin' || site === 'same-site';
++	const fromOk = !fromHost || (ownPort !== undefined && fromHost === `127.0.0.1:${ownPort}`);
++	return { ok: sameSite && fromOk, reason };
 +}
 +
 +/** The cookies the dev server may see: everything except the editor's connection token. */
