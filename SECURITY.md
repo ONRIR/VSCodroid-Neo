@@ -8,16 +8,19 @@
 
 ## Reporting a Vulnerability
 
-We take security seriously. If you discover a security vulnerability in VSCodroid, please report it responsibly.
+We take security seriously. If you discover a security vulnerability in VSCodroid Neo, please report it responsibly.
 
 ### How to Report
 
 **Please DO NOT open a public GitHub issue for security vulnerabilities.**
 
-Please report it by email:
+Report it privately on this repository:
 
-- 📧 **Email**: yudhi@rmyndharis.com
-- 🔒 **GitHub Security Advisories**: Private vulnerability reporting is also enabled on https://github.com/rmyndharis/VSCodroid, and you can send an email alongside a report filed there so we see it right away.
+- 🔒 **GitHub private vulnerability reporting**: https://github.com/ONRIR/VSCodroid-Neo/security/advisories/new
+
+That opens a draft advisory that only you and the repository owner can see, so the report stays private until a fix is ready.
+
+This repository is a fork of [VSCodroid](https://github.com/rmyndharis/VSCodroid). Reports go to this fork, not to the upstream project, because the fork is where the changes are.
 
 ### What to Include
 
