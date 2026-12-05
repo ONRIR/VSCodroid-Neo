@@ -63,7 +63,11 @@ jobs:
   unit-tests:
     name: Kotlin unit tests
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    env:
+      # Only to share the generated-assets cache key with the APK job, which is where the
+      # extensions the tests read come from. This job installs no NDK.
+      NDK_VERSION: "27.2.12479018"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,10 +83,43 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
 
+      # AuthBootstrapTest shells out to `node scripts/test-auth-bootstrap.js`, and the APK job
+      # pins Node 24, so this job does too rather than taking whatever the runner image carries.
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-provider: external
+
+      # CommandReferenceTest and BundledExtensionVersionTest read the bundled extension manifests
+      # under android/app/src/main/assets/extensions, which is gitignored build output, so a bare
+      # checkout fails them for a reason that has nothing to do with the change under test. Same
+      # cache key as the APK job, so the two share one tree; a hit restores it and the download
+      # steps stand down, exactly as they do there.
+      - name: Cache generated assets
+        id: cache-assets
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            android/app/src/main/assets/extensions/
+          key: assets-${{ env.NDK_VERSION }}-${{ hashFiles('VSCODE_VERSION', 'VSCODE_COMMIT', 'VSCODE_LOC_COMMIT', 'patches/**', 'branding/**', 'scripts/build-vscode-oss.sh', 'scripts/patch-js-debug-env.py', 'scripts/patch-language-detection.py', 'scripts/test-language-detection.py', '.github/workflows/build-vscode-oss.yml', '.github/workflows/codeoss-build.yml', 'scripts/fetch-vscode-oss.sh', 'scripts/package-assets.sh', 'scripts/build-nls-bundles.py', 'scripts/verify-nls-parity.py', 'scripts/verify-server-tree.py', 'scripts/check-patch-fingerprints.py', 'scripts/check-editcontext-sync.py', 'scripts/check-editcontext-ime.js', 'scripts/lib/termux-packages.sh', 'scripts/download-termux-tools.sh', 'scripts/download-node.sh', 'scripts/patch-default-shell.py', 'scripts/patch-ssh-program.py', 'scripts/download-npm.sh', 'scripts/download-python.sh', 'scripts/patch-venv-home.py', 'scripts/download-extensions.sh', 'scripts/download-musl-loader.sh', 'scripts/build-native-addons.sh', 'scripts/cond-clockwait.c', 'scripts/build-glibc-shim.sh', 'scripts/glibc-shim.c', 'scripts/gen-glibc-forwarders.py', 'scripts/build-termux-exec.sh', 'scripts/termux-exec.patch', 'scripts/build-exec-trampoline.sh', 'scripts/exec-trampoline.c', 'scripts/build-claude-shim.sh', 'scripts/seccomp-shim.c', 'scripts/claude-launch.c', 'android/app/src/main/assets/extensions/**', 'licenses/**', 'scripts/verify-termux-index.sh', 'scripts/termux-repo-key.asc', 'scripts/alpine-devel-616ae350.rsa.pub', 'scripts/verify-android-elf.py', 'scripts/patch-python-platform.py', 'scripts/check-extension.py') }}
+          restore-keys: |
+            assets-
+
+      # The restore extracts over the checkout, so a committed extension file edited without
+      # renaming its directory comes back as the cached copy. Same reason as the APK job.
+      - name: Put the committed extensions back over the restored cache
+        run: |
+          git checkout -- android/app/src/main/assets/extensions
+          git clean -fdq -- android/app/src/main/assets/extensions
+
+      - name: Download extensions
+        if: steps.cache-assets.outputs.cache-hit != 'true'
+        run: bash scripts/download-extensions.sh
 
       # Gradle configures the app module before it compiles a test, and the packaging gates in
       # build.gradle.kts read jniLibs at configuration time. A unit test needs no runtime, so this
@@ -99,12 +136,16 @@ jobs:
         run: ./gradlew testDebugUnitTest
 
       # A failing test run says which test failed and nothing else useful once the log is gone.
-      - name: Keep the test report when something fails
+      # Both halves: the HTML report is readable, and the JUnit XML is the one that carries each
+      # failure's assertion message and stack, which is what the report needs to name a cause.
+      - name: Keep the test reports when something fails
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unit-test-report
-          path: android/app/build/reports/tests/testDebugUnitTest
+          path: |
+            android/app/build/reports/tests/testDebugUnitTest
+            android/app/build/test-results/testDebugUnitTest
           if-no-files-found: ignore
           retention-days: 7
 
