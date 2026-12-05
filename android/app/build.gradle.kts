@@ -618,6 +618,16 @@ tasks.withType<Test> {
         .withPropertyName("appBuildScript")
         .withPathSensitivity(PathSensitivity.RELATIVE)
 
+    // The workflow that runs the page-script self-checks, read by
+    // CaretDragWiringTest, which exists because the scripts are JavaScript inside
+    // Kotlin raw strings and nothing compiles them. Deleting the step that runs
+    // scripts/test-caret-drag.js changes no compiled input, so undeclared the task
+    // answers UP-TO-DATE over the previous green and the one edit that matters
+    // here is the one nobody re-runs for.
+    inputs.file(rootProject.projectDir.parentFile.resolve(".github/workflows/build.yml"))
+        .withPropertyName("buildWorkflow")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+
     // The settings script, read by one suite for the other half of the same
     // question: ToolchainRegistryTest holds the `include(":toolchain_*")` lines
     // to `ToolchainRegistry.available`, because an asset pack that is not a
