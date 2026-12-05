@@ -63,7 +63,11 @@ jobs:
   unit-tests:
     name: Kotlin unit tests
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # 45 minutes was picked for a suite that never ran to the end of itself: every run before
+    # this one died of heap exhaustion after about 2535 of its roughly 4700 tests. Now that the
+    # test JVM is replaced every 25 classes and the whole suite is expected to run, the limit
+    # covers the tests that were never reached.
+    timeout-minutes: 75
     env:
       # Only to share the generated-assets cache key with the APK job, which is where the
       # extensions the tests read come from. This job installs no NDK.

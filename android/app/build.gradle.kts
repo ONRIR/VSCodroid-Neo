@@ -581,15 +581,21 @@ tasks.withType<Test> {
     // JBR routes java.io through NIO, so static Files mocks intercept class loading.
     // Keep test-worker class loading independent of those filesystem mocks.
     jvmArgs("-Djbr.java.io.use.nio=false")
-    // The whole suite runs in one JVM (no forkEvery), and a Gradle test worker gets a 512 MB
-    // heap unless told otherwise. What earlier test classes keep reachable, MockK stubs among
-    // it, still counts against that late in the run. CI died with "OutOfMemoryError: Java heap
-    // space" in the Gradle Test Executor after about 16 and 18 minutes, then passed unchanged
-    // on a re-run. This is a ceiling and not an allocation: it adds room and does not locate
-    // what holds the stubs. Raised from 2g to 4g when the suite first ran in CI (run
-    // 47463123567, 2026-12-05): the same OutOfMemoryError arrived at 2g after 2534 tests, so the
-    // ceiling the old note chose was not high enough for a run that reaches the end.
+    // A Gradle test worker gets a 512 MB heap unless told otherwise, and what earlier test
+    // classes keep reachable, MockK stubs among it, still counts against it late in the run.
+    // Raised from 2g to 4g when the suite first ran in CI (run 47463123567, 2026-12-05), where
+    // the OutOfMemoryError had arrived after 2534 tests.
     maxHeapSize = "4g"
+    // 4g was not enough either, and this is what "the report is missing results" turned out to
+    // be. Runs 47515785830, 47519911946 and 47524631056 each ended with "Caused by:
+    // java.lang.OutOfMemoryError" in Gradle Test Executor 1 after 2534 to 2537 tests, so no run
+    // has ever reached the end of the suite: 207 test files holding 2413 @Test annotations
+    // produced no result at all, 164 of them in com.vscodroid.storage, .util and .webview,
+    // which sort after the class the heap ran out in. A class that was running when the worker
+    // died is reported with only the tests that had finished, which is why
+    // ToolchainDigestInstallTest shows 3 of its 35. A bigger ceiling only moves the point the
+    // heap runs out at; a new worker every 25 classes bounds what any one JVM accumulates.
+    forkEvery = 25
     // MockK needs reflective access to Files internals for publication failure tests,
     // to UUID's for temporary name collisions, and to ZIP internals for the extraction barrier.
     jvmArgs(
