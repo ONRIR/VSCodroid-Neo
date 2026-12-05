@@ -482,9 +482,15 @@ class ToolchainDigestInstallTest {
     private fun installAndWait(installs: Int = 1) {
         manager().install("toolchain_test")
         val deadlineMs = installDeadlineMs * installs
+        val reported = settled.await(deadlineMs, TimeUnit.MILLISECONDS)
+        val dump = if (reported) "" else toolchainDump()
+        // Printed as well as asserted: a worker that dies of heap exhaustion, or a job that is
+        // cancelled at its time limit, leaves no JUnit XML behind, and the dump is the whole
+        // point of waiting.
+        if (dump.isNotEmpty()) println(dump)
         assertTrue(
-            settled.await(deadlineMs, TimeUnit.MILLISECONDS),
-            "the install never reported an outcome within ${deadlineMs / 1000}s: $events\n${toolchainDump()}",
+            reported,
+            "the install never reported an outcome within ${deadlineMs / 1000}s: $events\n$dump",
         )
     }
 
