@@ -10,6 +10,7 @@ import io.mockk.unmockkObject
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -119,49 +120,34 @@ class SecretStorageKeyTest {
     }
 
     @Test
-    fun `staged key file is created atomically with owner-only permissions`() {
+    fun `the key file is created with owner-only permissions and leaves no staged file`() {
+        // Asserted against the real filesystem: mocking Files statically intercepts the JDK's own
+        // Files.readAttributes calls, which is what broke the earlier version of this test.
+        val created = SecretStorageKey(file).bytes()
+
+        assertEquals(SecretStorageKey.KEY_BYTES, created.size)
+        assertArrayEquals(created, file.readBytes())
+        assertEquals(
+            "rw-------",
+            PosixFilePermissions.toString(Files.getPosixFilePermissions(file.toPath())),
+            "the key file must not be readable by anyone but its owner",
+        )
+        assertFalse(
+            File(tmp, "${SecretStorageKey.FILE_NAME}.tmp").exists(),
+            "the staged file must not survive the move into place",
+        )
+    }
+
+    @Test
+    fun `a staged write that cannot start leaves no key file`() {
+        // A non-empty directory where the staged file belongs makes the staged create fail before
+        // the key exists, and nothing half-written may be left for a later start to read as a key.
         val staged = File(tmp, "${SecretStorageKey.FILE_NAME}.tmp")
-        var capturedOptions: Set<java.nio.file.OpenOption>? = null
-        var capturedAttrs: Array<java.nio.file.attribute.FileAttribute<*>>? = null
-        io.mockk.mockkStatic(Files::class)
-        try {
-            every {
-                Files.newByteChannel(
-                    eq(staged.toPath()),
-                    any<Set<java.nio.file.OpenOption>>(),
-                    *anyVararg<java.nio.file.attribute.FileAttribute<*>>(),
-                )
-            } answers {
-                val options = secondArg<Set<java.nio.file.OpenOption>>()
-                val attrs = thirdArg<Array<java.nio.file.attribute.FileAttribute<*>>>()
-                capturedOptions = options
-                capturedAttrs = attrs
-                // The real channel, opened directly rather than through callOriginal(): the code
-                // under test makes further Files calls of its own, and MockK refuses a second
-                // call on the mocked object from inside an answer.
-                java.nio.channels.FileChannel.open(staged.toPath(), options.toMutableSet(), *attrs)
-            }
+        assertTrue(staged.mkdirs())
+        assertTrue(File(staged, "blocker").writeText("x").isFile)
 
-            val created = SecretStorageKey(file).bytes()
+        assertThrows(IOException::class.java) { SecretStorageKey(file).bytes() }
 
-            assertTrue(capturedOptions != null, "SecretStorageKey did not create its staged file atomically via Files.newByteChannel")
-            assertTrue(
-                java.nio.file.StandardOpenOption.CREATE_NEW in capturedOptions!!,
-                "must use CREATE_NEW",
-            )
-            assertTrue(
-                capturedAttrs!!.any { attr ->
-                    val perms = attr.value() as? Set<*>
-                    perms != null && PosixFilePermissions.toString(
-                        perms.filterIsInstance<java.nio.file.attribute.PosixFilePermission>().toSet()
-                    ) == "rw-------"
-                },
-                "staged file must be created with rw------- attribute",
-            )
-            assertEquals(SecretStorageKey.KEY_BYTES, created.size)
-            assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(file.toPath())))
-        } finally {
-            io.mockk.unmockkStatic(Files::class)
-        }
+        assertFalse(file.exists(), "no key file may exist after a failed staged write")
     }
 }

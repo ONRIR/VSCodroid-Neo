@@ -31,6 +31,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.io.RandomAccessFile
 import java.util.Collections
@@ -109,6 +110,10 @@ class ToolchainInstallTest {
         every { context.cacheDir } returns File(filesDir, "cache")
         every { context.packageManager } returns packageManager
         every { context.packageName } returns "com.vscodroid"
+        // The Neo build carries the toolchain ZIPs inside the APK, and a relaxed AssetManager
+        // answers assets.open() happily, so install() would take the bundled route and this test
+        // would never reach the HTTP path it is about. The bundle is absent here.
+        every { context.assets.open(any()) } throws IOException("no bundled toolchain in this variant")
 
         File(filesDir, "home/.vscodroid").mkdirs()
     }
