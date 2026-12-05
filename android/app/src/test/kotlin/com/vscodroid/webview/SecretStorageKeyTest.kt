@@ -144,7 +144,7 @@ class SecretStorageKeyTest {
         // the key exists, and nothing half-written may be left for a later start to read as a key.
         val staged = File(tmp, "${SecretStorageKey.FILE_NAME}.tmp")
         assertTrue(staged.mkdirs())
-        assertTrue(File(staged, "blocker").writeText("x").isFile)
+        File(staged, "blocker").writeText("x")
 
         assertThrows(IOException::class.java) { SecretStorageKey(file).bytes() }
 
