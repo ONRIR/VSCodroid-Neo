@@ -121,7 +121,8 @@ class SecretStorageKeyTest {
     @Test
     fun `staged key file is created atomically with owner-only permissions`() {
         val staged = File(tmp, "${SecretStorageKey.FILE_NAME}.tmp")
-        var atomicCreateUsed = false
+        var capturedOptions: Set<java.nio.file.OpenOption>? = null
+        var capturedAttrs: Array<java.nio.file.attribute.FileAttribute<*>>? = null
         io.mockk.mockkStatic(Files::class)
         try {
             every {
@@ -133,23 +134,30 @@ class SecretStorageKeyTest {
             } answers {
                 val options = secondArg<Set<java.nio.file.OpenOption>>()
                 val attrs = thirdArg<Array<java.nio.file.attribute.FileAttribute<*>>>()
-                assertTrue(java.nio.file.StandardOpenOption.CREATE_NEW in options, "must use CREATE_NEW")
-                assertTrue(
-                    attrs.any { attr ->
-                        val perms = attr.value() as? Set<*>
-                        perms != null && PosixFilePermissions.toString(
-                            perms.filterIsInstance<java.nio.file.attribute.PosixFilePermission>().toSet()
-                        ) == "rw-------"
-                    },
-                    "staged file must be created with rw------- attribute",
-                )
-                atomicCreateUsed = true
-                callOriginal()
+                capturedOptions = options
+                capturedAttrs = attrs
+                // The real channel, opened directly rather than through callOriginal(): the code
+                // under test makes further Files calls of its own, and MockK refuses a second
+                // call on the mocked object from inside an answer.
+                java.nio.channels.FileChannel.open(staged.toPath(), options.toMutableSet(), *attrs)
             }
 
             val created = SecretStorageKey(file).bytes()
 
-            assertTrue(atomicCreateUsed, "SecretStorageKey did not create its staged file atomically via Files.newByteChannel")
+            assertTrue(capturedOptions != null, "SecretStorageKey did not create its staged file atomically via Files.newByteChannel")
+            assertTrue(
+                java.nio.file.StandardOpenOption.CREATE_NEW in capturedOptions!!,
+                "must use CREATE_NEW",
+            )
+            assertTrue(
+                capturedAttrs!!.any { attr ->
+                    val perms = attr.value() as? Set<*>
+                    perms != null && PosixFilePermissions.toString(
+                        perms.filterIsInstance<java.nio.file.attribute.PosixFilePermission>().toSet()
+                    ) == "rw-------"
+                },
+                "staged file must be created with rw------- attribute",
+            )
             assertEquals(SecretStorageKey.KEY_BYTES, created.size)
             assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(file.toPath())))
         } finally {
