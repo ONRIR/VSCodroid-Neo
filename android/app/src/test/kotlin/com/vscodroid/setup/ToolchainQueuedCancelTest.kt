@@ -85,6 +85,12 @@ class ToolchainQueuedCancelTest {
         every { packageManager.getInstallSourceInfo(any()) } returns source
 
         context = mockk(relaxed = true)
+        // The Neo build ships the toolchain ZIPs inside the APK, and install() prefers those
+        // when it finds one. A relaxed mock answers assets.open() happily, so without this the
+        // install never reaches the HTTP path this class is about and never registers a
+        // transfer for cancel() to find - the queued cancel then arrives too late, the
+        // pre-flight speaks first, and the report is STORAGE where the test expects CANCELED.
+        every { context.assets.open(any()) } throws java.io.IOException("not bundled in this fixture")
         every { context.filesDir } returns filesDir
         every { context.cacheDir } returns File(filesDir, "cache")
         every { context.packageManager } returns packageManager
