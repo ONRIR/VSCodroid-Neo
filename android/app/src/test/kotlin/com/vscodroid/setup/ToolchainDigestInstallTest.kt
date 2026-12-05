@@ -318,8 +318,15 @@ class ToolchainDigestInstallTest {
         }
     }
 
+    private fun heapMb(): Long = Runtime.getRuntime().let { (it.totalMemory() - it.freeMemory()) / 1_000_000 }
+
     @BeforeEach
     fun setUp() {
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            println("UNCAUGHT in ${t.name}: ${e}")
+            e.printStackTrace(System.out)
+        }
+        println("HEAP before=${heapMb()}MB")
         savedPublicKeySpki = ToolchainManifestVerifier.manifestPublicKeySpki
         savedRequireSigned = ToolchainManifestVerifier.requireSignedManifest
         ToolchainManifestVerifier.manifestPublicKeySpki = null
@@ -401,6 +408,7 @@ class ToolchainDigestInstallTest {
 
     @AfterEach
     fun tearDown() {
+        println("HEAP after=${heapMb()}MB")
         ToolchainManifestVerifier.manifestPublicKeySpki = savedPublicKeySpki
         ToolchainManifestVerifier.requireSignedManifest = savedRequireSigned
         server.stop()
