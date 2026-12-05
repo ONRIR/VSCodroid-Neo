@@ -38,6 +38,26 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.TimeUnit
 
 class ToolchainReinstallRecoveryTest {
+
+    /**
+     * How long an install or a launch pass here may take before the test calls it stuck.
+     *
+     * Derived rather than picked. These tests copy real bytes through the manager's single io
+     * thread and then wait for a state callback, so the ceiling is the work itself: the
+     * fixture's bytes at 1 KB per millisecond (1 MB/s, slower than any runner should be), plus
+     * thirty seconds for the scheduling and the filesystem syncs around the copy. The fixtures
+     * write a few hundred bytes, so the slack is what the deadline really buys.
+     *
+     * The flat five seconds it replaces was a ceiling on the machine rather than on the work.
+     * On a loaded CI runner it expired while the copy was still going, and the report said "the
+     * real copy never reported its failure" - which named the deadline, not the copy.
+     */
+    private fun deadlineMs(bytes: Long): Long = 30_000L + bytes / 1_000L
+
+    /** What every fixture in this class writes: a handful of short text files. */
+    private val fixtureBytes = 1_024L
+
+    private val installDeadlineMs = deadlineMs(fixtureBytes)
     @TempDir
     lateinit var filesDir: File
 
@@ -156,7 +176,7 @@ class ToolchainReinstallRecoveryTest {
         }
         install.install("toolchain_java")
         complete(listener.captured)
-        assertTrue(failed.await(5, TimeUnit.SECONDS), "the real copy never reported its failure")
+        assertTrue(failed.await(installDeadlineMs, TimeUnit.MILLISECONDS), "the real copy never reported its failure")
         assertTrue(state.isFile, "the prior ownership record must remain recoverable")
         assertEquals(children.first().readText(), first.readText(), "the fixture never reached a partial reinstall")
         val marker = File(filesDir, "home/.vscodroid/toolchain-installing/toolchain_java.json")
@@ -228,7 +248,7 @@ class ToolchainReinstallRecoveryTest {
         }
         install.install("toolchain_java")
         complete(listener.captured)
-        assertTrue(failed.await(5, TimeUnit.SECONDS), "the install never reported its failure")
+        assertTrue(failed.await(installDeadlineMs, TimeUnit.MILLISECONDS), "the install never reported its failure")
 
         assertEquals(ToolchainFailure.INTERNAL, why, "a folder in the pack's way was reported as a lack of room")
         assertEquals("previous one", first.readText(), "the copy started over a path it could not finish")
@@ -252,7 +272,7 @@ class ToolchainReinstallRecoveryTest {
         playHasDelivery = true
         install.install("toolchain_java")
         complete(listener.captured)
-        assertTrue(completed.await(5, TimeUnit.SECONDS), "the retry never finished")
+        assertTrue(completed.await(installDeadlineMs, TimeUnit.MILLISECONDS), "the retry never finished")
 
         assertEquals("new one", first.readText())
         assertEquals("new two", File(filesDir, "$root/two").readText())
@@ -298,7 +318,7 @@ class ToolchainReinstallRecoveryTest {
         }
         install.install("toolchain_java")
         complete(listener.captured)
-        assertTrue(settled.await(5, TimeUnit.SECONDS), "the install never reported an outcome")
+        assertTrue(settled.await(installDeadlineMs, TimeUnit.MILLISECONDS), "the install never reported an outcome")
 
         assertEquals(AssetPackStatus.COMPLETED to null, result, "refused for room a killed copy was still holding")
         assertFalse(stray.exists(), "the killed copy's temporary file is still there")
@@ -366,7 +386,7 @@ class ToolchainReinstallRecoveryTest {
         }
         install.install("toolchain_java")
         complete(listener.captured)
-        assertTrue(settled.await(5, TimeUnit.SECONDS), "the preflight never reported an outcome")
+        assertTrue(settled.await(installDeadlineMs, TimeUnit.MILLISECONDS), "the preflight never reported an outcome")
 
         assertEquals(AssetPackStatus.FAILED to ToolchainFailure.STORAGE, result)
         assertEquals(installedBytes, old.length(), "the space refusal touched the installed payload")
@@ -508,7 +528,7 @@ class ToolchainReinstallRecoveryTest {
 
         install.install("toolchain_java")
         complete(listener.captured)
-        assertTrue(settled.await(5, TimeUnit.SECONDS))
+        assertTrue(settled.await(installDeadlineMs, TimeUnit.MILLISECONDS))
 
         assertEquals(AssetPackStatus.FAILED to ToolchainFailure.STORAGE, result)
         assertEquals("previous payload", old.readText())
