@@ -585,7 +585,7 @@ tasks.withType<Test> {
     // classes keep reachable, MockK stubs among it, still counts against it late in the run.
     // Raised from 2g to 4g when the suite first ran in CI (run 47463123567, 2026-12-05), where
     // the OutOfMemoryError had arrived after 2534 tests.
-    maxHeapSize = "4g"
+    maxHeapSize = "6g"
     // 4g was not enough either, and this is what "the report is missing results" turned out to
     // be. Runs 47515785830, 47519911946 and 47524631056 each ended with "Caused by:
     // java.lang.OutOfMemoryError" in Gradle Test Executor 1 after 2534 to 2537 tests, so no run
