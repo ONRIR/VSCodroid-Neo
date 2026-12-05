@@ -325,6 +325,14 @@ class ToolchainDigestInstallTest {
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             println("UNCAUGHT in ${t.name}: ${e}")
             e.printStackTrace(System.out)
+            runCatching {
+                java.io.FileOutputStream("/tmp/uncaught-stack.txt", true).use { out ->
+                    java.io.PrintStream(out).use {
+                        it.println("=== ${t.name}: $e")
+                        e.printStackTrace(it)
+                    }
+                }
+            }
         }
         println("HEAP before=${heapMb()}MB")
         savedPublicKeySpki = ToolchainManifestVerifier.manifestPublicKeySpki

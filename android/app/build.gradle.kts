@@ -587,7 +587,7 @@ tasks.withType<Test> {
     // the OutOfMemoryError had arrived after 2534 tests.
     maxHeapSize = "2g"
     // PROBE ONLY: on heap exhaustion, dump every thread so the allocating frame is named.
-    jvmArgs("-XX:OnOutOfMemoryError=${System.getProperty("java.home")}/bin/jstack -l %p")
+    jvmArgs("-XX:OnOutOfMemoryError=/tmp/oom.sh %p")
     // 4g was not enough either, and this is what "the report is missing results" turned out to
     // be. Runs 47515785830, 47519911946 and 47524631056 each ended with "Caused by:
     // java.lang.OutOfMemoryError" in Gradle Test Executor 1 after 2534 to 2537 tests, so no run
