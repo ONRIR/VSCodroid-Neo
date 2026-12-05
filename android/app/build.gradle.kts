@@ -586,6 +586,9 @@ tasks.withType<Test> {
     // Raised from 2g to 4g when the suite first ran in CI (run 47463123567, 2026-12-05), where
     // the OutOfMemoryError had arrived after 2534 tests.
     maxHeapSize = "2g"
+    // PROBE ONLY: the worker's stdout is lost when the worker dies, which is exactly when the
+    // heap accounting and the uncaught stack matter.
+    testLogging { showStandardStreams = true }
     // PROBE ONLY: on heap exhaustion, dump every thread so the allocating frame is named.
     jvmArgs("-XX:OnOutOfMemoryError=/tmp/oom.sh %p")
     // 4g was not enough either, and this is what "the report is missing results" turned out to

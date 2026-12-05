@@ -67,7 +67,7 @@ jobs:
     # this one died of heap exhaustion after about 2535 of its roughly 4700 tests. Now that the
     # test JVM is replaced every 25 classes and the whole suite is expected to run, the limit
     # covers the tests that were never reached.
-    timeout-minutes: 12
+    timeout-minutes: 15
     env:
       # Only to share the generated-assets cache key with the APK job, which is where the
       # extensions the tests read come from. This job installs no NDK.
