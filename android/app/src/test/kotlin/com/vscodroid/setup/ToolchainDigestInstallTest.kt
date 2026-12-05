@@ -25,6 +25,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
+import java.lang.management.ManagementFactory
 import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -483,9 +484,34 @@ class ToolchainDigestInstallTest {
         val deadlineMs = installDeadlineMs * installs
         assertTrue(
             settled.await(deadlineMs, TimeUnit.MILLISECONDS),
-            "the install never reported an outcome within ${deadlineMs / 1000}s: $events",
+            "the install never reported an outcome within ${deadlineMs / 1000}s: $events\n${toolchainDump()}",
         )
     }
+
+    /**
+     * What the toolchain threads were doing when the wait gave up.
+     *
+     * A timeout alone says the install never reported an outcome, which is true of a
+     * download that is merely slow and of one that is wedged on a lock or a socket it
+     * will never leave. This prints the stacks that tell them apart: the single
+     * `toolchain-io` thread, and every thread standing inside `com.vscodroid.setup`,
+     * which is where `ToolchainManager` and its `HttpDownload` monitor live, with the
+     * monitors each one holds.
+     */
+    private fun toolchainDump(): String =
+        ManagementFactory.getThreadMXBean().dumpAllThreads(true, true)
+            .filter { t ->
+                t.threadName.contains("toolchain", ignoreCase = true) ||
+                    t.stackTrace.any { it.className.startsWith("com.vscodroid.setup") }
+            }
+            .joinToString("\n") { t ->
+                buildString {
+                    append("[").append(t.threadName).append("] ").append(t.threadState)
+                    t.lockName?.let { append(" waiting on ").append(it).append(" held by ").append(t.lockOwnerName) }
+                    t.lockedMonitors?.forEach { append("\n  holds ").append(it.className) }
+                    t.stackTrace.forEach { append("\n    at ").append(it) }
+                }
+            }
 
     private fun statuses() = synchronized(events) { events.map { it.second } }
 
