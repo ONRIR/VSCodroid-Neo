@@ -26,6 +26,33 @@ permissions:
   contents: write
 
 jobs:
+  # The page scripts are JavaScript inside Kotlin raw strings, so nothing compiles
+  # them and a unit test can only match their text. Each script with a decision worth
+  # checking has a self-check under scripts/, and this job is where they run: on every
+  # pull request and every push to main, ahead of the build that would otherwise be
+  # the first thing to notice a broken one.
+  self-checks:
+    name: Script self-checks
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing here pushes or holds a credential for a remote.
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+
+      - name: Check the caret drag script
+        run: node scripts/test-caret-drag.js
+
   codeoss:
     uses: ./.github/workflows/codeoss-build.yml
 

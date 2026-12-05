@@ -85,17 +85,15 @@ class CaretDragWiringTest {
     }
 
     @Test
-    fun `the self-check runs in the lint and release workflows`() {
-        for (workflow in listOf("lint.yml", "release.yml")) {
-            val text = File("../../.github/workflows/$workflow").also {
-                check(it.isFile) { "${it.absolutePath} not found" }
-            }.readText()
-            assertTrue(
-                text.contains("node scripts/test-caret-drag.js"),
-                "$workflow does not run scripts/test-caret-drag.js, so a change to the script " +
-                    "is checked by nothing that runs on a pull request or a release",
-            )
-        }
+    fun `the self-check runs in the build workflow`() {
+        val text = File("../../.github/workflows/build.yml").also {
+            check(it.isFile) { "${it.absolutePath} not found" }
+        }.readText()
+        assertTrue(
+            text.contains("node scripts/test-caret-drag.js"),
+            "build.yml does not run scripts/test-caret-drag.js, so a change to the script " +
+                "is checked by nothing that runs on a pull request or a push to main",
+        )
     }
 
     @Test
