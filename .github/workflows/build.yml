@@ -17,11 +17,11 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
-# Read by default. No job here publishes anything: what they upload is the debug
-# APK and the server tree this run built for itself, to its own run's artifacts.
-# Without this block the token's scope is whatever the repository's default
-# workflow permissions happen to be, which is a setting outside this file and
-# outside review. release.yml has said this since it was written.
+# Read by default. Nothing here publishes: a run uploads the debug APK and the
+# server tree it built to its own run's artifacts, and the one release step
+# leaves a DRAFT, which nobody but the owner can see. Without this block the
+# token's scope is whatever the repository's default workflow permissions
+# happen to be, which is a setting outside this file and outside review.
 permissions:
   contents: write
 
@@ -513,27 +513,44 @@ jobs:
           path: android/app/build/outputs/apk/debug/*.apk
           retention-days: 14
 
+      # Where this run's APK goes, decided once so that both APK steps name the same tag.
+      #   replace - a person asked for it with replace_tag: the files go into that release, by hand.
+      #   draft   - everything else, a push to main included: a DRAFT, which only the owner can see.
+      #             Nothing is published. The owner reads the notes, tests the APK on a phone and
+      #             publishes the draft by hand, setting its tag to build-N as they publish.
+      # A push used to create a published build-N release, so a merge reached users with nobody
+      # deciding it. A prerelease would not have been enough: UpdateChecker skips drafts and only
+      # drafts, so a prerelease tagged build-N is still offered inside the app.
+      - name: Decide where this run's APK goes
+        env:
+          REPLACE_TAG: ${{ inputs.replace_tag }}
+        run: |
+          set -euo pipefail
+          if [ -n "${REPLACE_TAG:-}" ]; then
+            echo "RELEASE_TAG=${REPLACE_TAG}" >> "$GITHUB_ENV"
+            echo "RELEASE_MODE=replace" >> "$GITHUB_ENV"
+          else
+            echo "RELEASE_TAG=draft-${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+            echo "RELEASE_MODE=draft" >> "$GITHUB_ENV"
+          fi
+
       - name: Publish to a GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          REPLACE_TAG: ${{ inputs.replace_tag }}
         run: |
+          set -euo pipefail
           cp android/app/build/outputs/apk/debug/app-debug.apk VSCodroid-Neo-debug.apk
           sha256sum VSCodroid-Neo-debug.apk | tee VSCodroid-Neo-debug.apk.sha256
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
-            tag="build-${BUILD_NUMBER_OVERRIDE:-$GITHUB_RUN_NUMBER}"
-            gh release create "$tag" VSCodroid-Neo-debug.apk VSCodroid-Neo-debug.apk.sha256 \
-              --title "VSCodroid Neo build ${BUILD_NUMBER_OVERRIDE:-$GITHUB_RUN_NUMBER}" \
-              --notes "$(git log -1 --format=%B "$GITHUB_SHA" | head -c 1500)" --target "$GITHUB_SHA"
-          elif [ -n "${REPLACE_TAG:-}" ]; then
-            gh release upload "$REPLACE_TAG" VSCodroid-Neo-debug.apk VSCodroid-Neo-debug.apk.sha256 --clobber
+          if [ "$RELEASE_MODE" = replace ]; then
+            gh release upload "$RELEASE_TAG" VSCodroid-Neo-debug.apk VSCodroid-Neo-debug.apk.sha256 --clobber
           else
-            # A pull request or a branch started by the upstream sync: a DRAFT, visible only to the
-            # owner. The tag is not build-N, so the in-app Updates screen never offers it.
-            gh release create "draft-${GITHUB_RUN_NUMBER}" VSCodroid-Neo-debug.apk VSCodroid-Neo-debug.apk.sha256 \
-              --draft --prerelease \
-              --title "DRAFT upstream sync, run $GITHUB_RUN_NUMBER (${GITHUB_REF_NAME})" \
-              --notes "Not published. Built from ${GITHUB_REF_NAME} at ${GITHUB_SHA}. Test it, then publish this draft and merge the branch." --target "$GITHUB_SHA"
+            # A push, a pull request or the upstream sync: a DRAFT, visible only to the owner. The
+            # tag is not build-N, so the in-app Updates screen never offers it, and a draft is
+            # skipped there too. Publishing is the owner's own step.
+            gh release create "$RELEASE_TAG" VSCodroid-Neo-debug.apk VSCodroid-Neo-debug.apk.sha256 \
+              --draft \
+              --title "DRAFT, run $GITHUB_RUN_NUMBER (${GITHUB_REF_NAME})" \
+              --notes "Not published: a draft is visible to the owner alone, and the in-app Updates screen skips drafts. Built from ${GITHUB_REF_NAME} at ${GITHUB_SHA}. Read these notes, test the APK on a phone, then publish this draft by hand and set its tag to build-N." --target "$GITHUB_SHA"
           fi
 
       # A second APK in the same release as the normal one: the same app with the C/C++ toolchain ZIP inside
@@ -585,9 +602,5 @@ jobs:
           cp android/app/build/outputs/apk/debug/app-debug.apk VSCodroid-Neo-cpp-debug.apk
           sha256sum VSCodroid-Neo-cpp-debug.apk | tee VSCodroid-Neo-cpp-debug.apk.sha256
           # Both APKs live in the same release: the normal one first, then the one with C/C++ inside.
-          if [ -n "${REPLACE_TAG:-}" ]; then
-            tag="$REPLACE_TAG"
-          else
-            tag="build-${BUILD_NUMBER_OVERRIDE:-$GITHUB_RUN_NUMBER}"
-          fi
-          gh release upload "$tag" VSCodroid-Neo-cpp-debug.apk VSCodroid-Neo-cpp-debug.apk.sha256 --clobber
+          # Same tag the publish step used, so the two never land in different releases.
+          gh release upload "$RELEASE_TAG" VSCodroid-Neo-cpp-debug.apk VSCodroid-Neo-cpp-debug.apk.sha256 --clobber
