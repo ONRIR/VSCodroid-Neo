@@ -455,9 +455,36 @@ class ToolchainDigestInstallTest {
         }
     }
 
-    private fun installAndWait() {
+    /**
+     * The downloader's own ceiling for one install, in milliseconds.
+     *
+     * Derived rather than guessed, and copied rather than referenced: the numbers live
+     * in ToolchainHttpDownloader's private companion as HTTP_TIMEOUT_MS = 30_000 and
+     * MAX_RETRIES = 2, so they are restated here with what each one is. One request can
+     * spend three attempts of a 30-second connect and read timeout plus the 2s and 4s
+     * backoffs between them; one install makes up to four such requests (the latest
+     * alias, the digest manifest, its signature, the payload). A deadline below this
+     * fails the test while the downloader is still working correctly, which is what the
+     * flat 30 seconds it used to wait did: the first attempt's read timeout landed at
+     * the same moment the test gave up, and the report said the install had never
+     * reported an outcome.
+     */
+    private val installDeadlineMs = 4 * (3 * 30_000L + 6_000L)
+
+    /**
+     * Waits for the install the downloader is running.
+     *
+     * [installs] is how many installs this call is waiting on, for a test that starts
+     * more than one before it waits, so the budget scales with what it is actually
+     * waiting for rather than with a number picked once.
+     */
+    private fun installAndWait(installs: Int = 1) {
         manager().install("toolchain_test")
-        assertTrue(settled.await(30, TimeUnit.SECONDS), "the install never reported an outcome: $events")
+        val deadlineMs = installDeadlineMs * installs
+        assertTrue(
+            settled.await(deadlineMs, TimeUnit.MILLISECONDS),
+            "the install never reported an outcome within ${deadlineMs / 1000}s: $events",
+        )
     }
 
     private fun statuses() = synchronized(events) { events.map { it.second } }
