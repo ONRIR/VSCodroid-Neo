@@ -318,8 +318,15 @@ class ToolchainDigestInstallTest {
         }
     }
 
+    private fun heapMb(): Long = Runtime.getRuntime().let { (it.totalMemory() - it.freeMemory()) / 1_000_000 }
+
     @BeforeEach
     fun setUp() {
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            println("UNCAUGHT in ${t.name}")
+            e.printStackTrace()
+        }
+        println("HEAP before=${heapMb()}MB")
         savedPublicKeySpki = ToolchainManifestVerifier.manifestPublicKeySpki
         savedRequireSigned = ToolchainManifestVerifier.requireSignedManifest
         ToolchainManifestVerifier.manifestPublicKeySpki = null
@@ -401,6 +408,7 @@ class ToolchainDigestInstallTest {
 
     @AfterEach
     fun tearDown() {
+        println("HEAP after=${heapMb()}MB")
         ToolchainManifestVerifier.manifestPublicKeySpki = savedPublicKeySpki
         ToolchainManifestVerifier.requireSignedManifest = savedRequireSigned
         server.stop()
@@ -487,7 +495,7 @@ class ToolchainDigestInstallTest {
         // Printed as well as asserted: a worker that dies of heap exhaustion, or a job that is
         // cancelled at its time limit, leaves no JUnit XML behind, and the dump is the whole
         // point of waiting.
-        if (dump.isNotEmpty()) println(dump)
+        if (dump.isNotEmpty()) println("events=${events.size}\n$dump")
         assertTrue(
             reported,
             "the install never reported an outcome within ${deadlineMs / 1000}s: $events\n$dump",
