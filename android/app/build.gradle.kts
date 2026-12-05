@@ -586,8 +586,10 @@ tasks.withType<Test> {
     // it, still counts against that late in the run. CI died with "OutOfMemoryError: Java heap
     // space" in the Gradle Test Executor after about 16 and 18 minutes, then passed unchanged
     // on a re-run. This is a ceiling and not an allocation: it adds room and does not locate
-    // what holds the stubs.
-    maxHeapSize = "2g"
+    // what holds the stubs. Raised from 2g to 4g when the suite first ran in CI (run
+    // 47463123567, 2026-12-05): the same OutOfMemoryError arrived at 2g after 2534 tests, so the
+    // ceiling the old note chose was not high enough for a run that reaches the end.
+    maxHeapSize = "4g"
     // MockK needs reflective access to Files internals for publication failure tests,
     // to UUID's for temporary name collisions, and to ZIP internals for the extraction barrier.
     jvmArgs(
