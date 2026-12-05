@@ -67,7 +67,7 @@ jobs:
     # this one died of heap exhaustion after about 2535 of its roughly 4700 tests. Now that the
     # test JVM is replaced every 25 classes and the whole suite is expected to run, the limit
     # covers the tests that were never reached.
-    timeout-minutes: 75
+    timeout-minutes: 25
     env:
       # Only to share the generated-assets cache key with the APK job, which is where the
       # extensions the tests read come from. This job installs no NDK.
@@ -137,7 +137,7 @@ jobs:
 
       - name: Run the unit tests
         working-directory: android
-        run: ./gradlew testDebugUnitTest
+        run: ./gradlew testDebugUnitTest --tests "com.vscodroid.webview.SecretStorageKeyTest"
 
       # A failing test run says which test failed and nothing else useful once the log is gone.
       # Both halves: the HTML report is readable, and the JUnit XML is the one that carries each

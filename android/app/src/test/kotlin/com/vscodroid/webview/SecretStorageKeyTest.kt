@@ -125,6 +125,10 @@ class SecretStorageKeyTest {
         var capturedAttrs: Array<java.nio.file.attribute.FileAttribute<*>>? = null
         io.mockk.mockkStatic(Files::class)
         try {
+            // The code under test clears a leftover staged file before it opens a new one, and
+            // the assertion below reads the finished file's permissions. Both are ordinary Files
+            // calls made outside any answer, so they delegate to the real implementation.
+            every { Files.deleteIfExists(any()) } answers { callOriginal() }
             every {
                 Files.newByteChannel(
                     eq(staged.toPath()),
@@ -159,9 +163,11 @@ class SecretStorageKeyTest {
                 "staged file must be created with rw------- attribute",
             )
             assertEquals(SecretStorageKey.KEY_BYTES, created.size)
-            assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(file.toPath())))
         } finally {
             io.mockk.unmockkStatic(Files::class)
         }
+        // Read after the static mock is gone: the permissions are the finished file's, and no
+        // Files call is left to answer for.
+        assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(file.toPath())))
     }
 }
