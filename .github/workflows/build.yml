@@ -26,21 +26,145 @@ permissions:
   contents: write
 
 jobs:
+  # The page scripts are JavaScript inside Kotlin raw strings, so nothing compiles
+  # them and a unit test can only match their text. Each script with a decision worth
+  # checking has a self-check under scripts/, and this job is where they run: on every
+  # pull request and every push to main, ahead of the build that would otherwise be
+  # the first thing to notice a broken one.
+  self-checks:
+    name: Script self-checks
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing here pushes or holds a credential for a remote.
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+
+      - name: Check the caret drag script
+        run: node scripts/test-caret-drag.js
+
   codeoss:
     uses: ./.github/workflows/codeoss-build.yml
+
+  # The Kotlin unit tests under android/app/src/test, which nothing ran before this job existed:
+  # the APK job only assembles, so 480 test files and 149,672 lines of them were never proven by
+  # anything but a person running Gradle by hand. The APK job waits for this one, so a red test
+  # stops the build instead of shipping beside it.
+  unit-tests:
+    name: Kotlin unit tests
+    runs-on: ubuntu-latest
+    # 45 minutes was picked for a suite that never ran to the end of itself: every run before
+    # this one died of heap exhaustion after about 2535 of its roughly 4700 tests. Now that the
+    # test JVM is replaced every 25 classes and the whole suite is expected to run, the limit
+    # covers the tests that were never reached.
+    timeout-minutes: 75
+    env:
+      # Only to share the generated-assets cache key with the APK job, which is where the
+      # extensions the tests read come from. This job installs no NDK.
+      NDK_VERSION: "27.2.12479018"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: "17"
+          distribution: "temurin"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+
+      # AuthBootstrapTest shells out to `node scripts/test-auth-bootstrap.js`, and the APK job
+      # pins Node 24, so this job does too rather than taking whatever the runner image carries.
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-provider: external
+
+      # CommandReferenceTest and BundledExtensionVersionTest read the bundled extension manifests
+      # under android/app/src/main/assets/extensions, which is gitignored build output, so a bare
+      # checkout fails them for a reason that has nothing to do with the change under test. Same
+      # cache key as the APK job, so the two share one tree; a hit restores it and the download
+      # steps stand down, exactly as they do there.
+      - name: Cache generated assets
+        id: cache-assets
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            android/app/src/main/assets/extensions/
+          key: assets-${{ env.NDK_VERSION }}-${{ hashFiles('VSCODE_VERSION', 'VSCODE_COMMIT', 'VSCODE_LOC_COMMIT', 'patches/**', 'branding/**', 'scripts/build-vscode-oss.sh', 'scripts/patch-js-debug-env.py', 'scripts/patch-language-detection.py', 'scripts/test-language-detection.py', '.github/workflows/build-vscode-oss.yml', '.github/workflows/codeoss-build.yml', 'scripts/fetch-vscode-oss.sh', 'scripts/package-assets.sh', 'scripts/build-nls-bundles.py', 'scripts/verify-nls-parity.py', 'scripts/verify-server-tree.py', 'scripts/check-patch-fingerprints.py', 'scripts/check-editcontext-sync.py', 'scripts/check-editcontext-ime.js', 'scripts/lib/termux-packages.sh', 'scripts/download-termux-tools.sh', 'scripts/download-node.sh', 'scripts/patch-default-shell.py', 'scripts/patch-ssh-program.py', 'scripts/download-npm.sh', 'scripts/download-python.sh', 'scripts/patch-venv-home.py', 'scripts/download-extensions.sh', 'scripts/download-musl-loader.sh', 'scripts/build-native-addons.sh', 'scripts/cond-clockwait.c', 'scripts/build-glibc-shim.sh', 'scripts/glibc-shim.c', 'scripts/gen-glibc-forwarders.py', 'scripts/build-termux-exec.sh', 'scripts/termux-exec.patch', 'scripts/build-exec-trampoline.sh', 'scripts/exec-trampoline.c', 'scripts/build-claude-shim.sh', 'scripts/seccomp-shim.c', 'scripts/claude-launch.c', 'android/app/src/main/assets/extensions/**', 'licenses/**', 'scripts/verify-termux-index.sh', 'scripts/termux-repo-key.asc', 'scripts/alpine-devel-616ae350.rsa.pub', 'scripts/verify-android-elf.py', 'scripts/patch-python-platform.py', 'scripts/check-extension.py') }}
+          restore-keys: |
+            assets-
+
+      # The restore extracts over the checkout, so a committed extension file edited without
+      # renaming its directory comes back as the cached copy. Same reason as the APK job.
+      - name: Put the committed extensions back over the restored cache
+        run: |
+          git checkout -- android/app/src/main/assets/extensions
+          git clean -fdq -- android/app/src/main/assets/extensions
+
+      - name: Download extensions
+        if: steps.cache-assets.outputs.cache-hit != 'true'
+        run: bash scripts/download-extensions.sh
+
+      # Gradle configures the app module before it compiles a test, and the packaging gates in
+      # build.gradle.kts read jniLibs at configuration time. A unit test needs no runtime, so this
+      # is the placeholder tree those gates are written to stand down on: every jniLibs entry under
+      # 1000 bytes is taken for a stub (PackagingChecks.jniLibsHoldsRealBinary). The APK job is
+      # where a real binary has to have arrived, and it refuses a tree this thin.
+      - name: Stub jniLibs so Gradle will configure
+        run: |
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          head -c 64 /dev/zero > android/app/src/main/jniLibs/arm64-v8a/libnode.so
+
+      - name: Run the unit tests
+        working-directory: android
+        run: ./gradlew testDebugUnitTest
+
+      # A failing test run says which test failed and nothing else useful once the log is gone.
+      # Both halves: the HTML report is readable, and the JUnit XML is the one that carries each
+      # failure's assertion message and stack, which is what the report needs to name a cause.
+      - name: Keep the test reports when something fails
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unit-test-report
+          path: |
+            android/app/build/reports/tests/testDebugUnitTest
+            android/app/build/test-results/testDebugUnitTest
+          if-no-files-found: ignore
+          retention-days: 7
 
   build:
     name: Build Debug APK
     permissions:
       contents: write
-    needs: codeoss
+    needs: [codeoss, unit-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       # In the assets- cache key below, because the addons, the glibc shim, the
       # exec interceptor and the trampoline in that cache are compiled with it
-      # and their steps are skipped on a hit. release.yml pins the same version
-      # on its own.
+      # and their steps are skipped on a hit. A release build pins the same
+      # version on its own.
       NDK_VERSION: "27.2.12479018"
 
     steps:
@@ -378,10 +502,10 @@ jobs:
       # an entirely empty assets tree included. That tree is gitignored build
       # output, and an APK built without it is the quietest failure this project
       # has -- it compiles, it installs, the splash screen appears, and then the
-      # screen stays white because there is no server to start. The release
-      # workflow's step of the same name at least weighed libnode.so.
-      # Runs where the libraries actually exist, which lint.yml is not: it
-      # builds stub assets, and a stub tree has nothing to attribute. Berkeley
+      # screen stays white because there is no server to start. A release build
+      # weighs libnode.so in a step of the same name.
+      # Runs where the libraries actually exist, which a job that builds stub
+      # assets is not: a stub tree has nothing to attribute. Berkeley
       # DB shipped under AGPL-3.0 for every release before this check existed,
       # having arrived as a transitive Kerberos dependency that no step looked
       # at.
@@ -391,8 +515,9 @@ jobs:
 
       # The wheels pip is offered are pinned for one Python minor version, and
       # the interpreter is resolved from the Termux index at build time, so a
-      # bump can arrive without anyone deciding. Here rather than in lint.yml
-      # because it reads the asset tree, which lint.yml stubs.
+      # bump can arrive without anyone deciding. Here rather than beside the
+      # cheap source-only checks, because it reads the asset tree and they run
+      # against a stub.
       - name: Check the wheelhouse matches the bundled Python
         continue-on-error: true
         run: python3 scripts/check-wheelhouse-abi.py
@@ -403,7 +528,8 @@ jobs:
       # rule that compares each tree's declared licence against the notices is
       # the one an edit to NOTICE.md is most likely to break. The trees come
       # back from the cache either way, so running it here reads them on every
-      # build. lint.yml keeps the committed half for checkouts with no trees.
+      # build. The committed half is what a checkout with no trees can still be
+      # held to.
       - name: Check the bundled extensions match the notices
         continue-on-error: true
         run: python3 scripts/check-bundled-extensions.py
@@ -424,7 +550,7 @@ jobs:
               exit 1
             fi
           done
-          # The unit-test and lint jobs write a 64-byte libnode.so so Gradle will
+          # The unit-test job writes a 64-byte libnode.so so Gradle will
           # configure. Reaching a packaging job it would mean the real download
           # never ran.
           libnode_size="$(wc -c < "$libnode")"
@@ -447,14 +573,14 @@ jobs:
       # Reads the packaged jniLibs, so it belongs here rather than with the
       # source-only checks: the directory is empty until the download scripts
       # above have run, and the gate refuses an empty one rather than passing
-      # over it. Deliberately not in lint.yml, which stubs the tree with a single
-      # 64-byte libnode.so so Gradle will run.
+      # over it. Deliberately not in the unit-test job, which stubs the tree with
+      # a single 64-byte libnode.so so Gradle will run.
       - name: Check the documented binary lists match what is packaged
         continue-on-error: true
         run: python3 scripts/check-binary-lists.py
 
       # Needs the extensions tree, so it runs here rather than beside the other
-      # cheap checks in lint. A pattern that matches nothing is invisible twice:
+      # cheap source-only checks. A pattern that matches nothing is invisible twice:
       # the server keeps running, keeps counting against the phantom-process
       # budget, and the details view built to explain that shows it as 'other'.
       - name: Check the monitor recognises the language servers that ship

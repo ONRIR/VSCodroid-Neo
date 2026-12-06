@@ -464,6 +464,11 @@ internal object AppNotices {
         showNotice(context, context.getString(messageRes), duration, activity, processOnceKey)
     }
 
+    /** A toast-only route for updates: preserve its existing timing and presentation. */
+    fun showToast(context: Context, message: CharSequence, duration: Int = Toast.LENGTH_LONG) {
+        toast(context, message, duration)
+    }
+
     private fun toast(context: Context, message: CharSequence, duration: Int) {
         Toast.makeText(context, message, duration).show()
     }

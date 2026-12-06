@@ -25,6 +25,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
+import java.lang.management.ManagementFactory
 import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -343,6 +344,9 @@ class ToolchainDigestInstallTest {
 
         packageManager = mockk(relaxed = true)
         context = mockk(relaxed = true)
+        // This fixture has no APK ZIPs. A relaxed InputStream returns zero forever,
+        // so pretending open() succeeded would hang ZIP inspection or copying.
+        every { context.assets.open(any()) } throws java.io.IOException("no bundled ZIP in this fixture")
         every { context.filesDir } returns filesDir
         every { context.cacheDir } returns File(filesDir, "cache")
         every { context.packageManager } returns packageManager
@@ -455,10 +459,68 @@ class ToolchainDigestInstallTest {
         }
     }
 
-    private fun installAndWait() {
+    /**
+     * The downloader's own ceiling for one install, in milliseconds.
+     *
+     * Derived rather than guessed, and copied rather than referenced: the numbers live
+     * in ToolchainHttpDownloader's private companion as HTTP_TIMEOUT_MS = 30_000 and
+     * MAX_RETRIES = 2, so they are restated here with what each one is. One request can
+     * spend three attempts of a 30-second connect and read timeout plus the 2s and 4s
+     * backoffs between them; one install makes up to four such requests (the latest
+     * alias, the digest manifest, its signature, the payload). A deadline below this
+     * fails the test while the downloader is still working correctly, which is what the
+     * flat 30 seconds it used to wait did: the first attempt's read timeout landed at
+     * the same moment the test gave up, and the report said the install had never
+     * reported an outcome.
+     */
+    private val installDeadlineMs = 4 * (3 * 30_000L + 6_000L)
+
+    /**
+     * Waits for the install the downloader is running.
+     *
+     * [installs] is how many installs this call is waiting on, for a test that starts
+     * more than one before it waits, so the budget scales with what it is actually
+     * waiting for rather than with a number picked once.
+     */
+    private fun installAndWait(installs: Int = 1) {
         manager().install("toolchain_test")
-        assertTrue(settled.await(30, TimeUnit.SECONDS), "the install never reported an outcome: $events")
+        val deadlineMs = installDeadlineMs * installs
+        val reported = settled.await(deadlineMs, TimeUnit.MILLISECONDS)
+        val dump = if (reported) "" else toolchainDump()
+        // Printed as well as asserted: a worker that dies of heap exhaustion, or a job that is
+        // cancelled at its time limit, leaves no JUnit XML behind, and the dump is the whole
+        // point of waiting.
+        if (dump.isNotEmpty()) println(dump)
+        assertTrue(
+            reported,
+            "the install never reported an outcome within ${deadlineMs / 1000}s: $events\n$dump",
+        )
     }
+
+    /**
+     * What the toolchain threads were doing when the wait gave up.
+     *
+     * A timeout alone says the install never reported an outcome, which is true of a
+     * download that is merely slow and of one that is wedged on a lock or a socket it
+     * will never leave. This prints the stacks that tell them apart: the single
+     * `toolchain-io` thread, and every thread standing inside `com.vscodroid.setup`,
+     * which is where `ToolchainManager` and its `HttpDownload` monitor live, with the
+     * monitors each one holds.
+     */
+    private fun toolchainDump(): String =
+        ManagementFactory.getThreadMXBean().dumpAllThreads(true, true)
+            .filter { t ->
+                t.threadName.contains("toolchain", ignoreCase = true) ||
+                    t.stackTrace.any { it.className.startsWith("com.vscodroid.setup") }
+            }
+            .joinToString("\n") { t ->
+                buildString {
+                    append("[").append(t.threadName).append("] ").append(t.threadState)
+                    t.lockName?.let { append(" waiting on ").append(it).append(" held by ").append(t.lockOwnerName) }
+                    t.lockedMonitors?.forEach { append("\n  holds ").append(it.className) }
+                    t.stackTrace.forEach { append("\n    at ").append(it) }
+                }
+            }
 
     private fun statuses() = synchronized(events) { events.map { it.second } }
 

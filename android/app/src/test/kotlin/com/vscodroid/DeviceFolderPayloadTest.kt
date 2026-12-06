@@ -69,15 +69,36 @@ class DeviceFolderPayloadTest {
     /**
      * Every key the quick pick reads off one listed copy.
      *
-     * `m` is the loop and pick variable of `manageDeviceFolders` and is used
-     * nowhere else in the file, so the whole script can be scanned without
-     * slicing a region out of it, which is the part that would rot.
+     * The `manageDeviceFolders` command body only, from its `registerCommand`
+     * call to the next one. The whole script cannot be scanned: `m` is also the
+     * parameter of the `vscodroid.console.emit` handler, which reads `m.type` and
+     * `m.id` off a message from the floating console and has nothing to do with a
+     * folder copy. Scanning the file counted those two as fields the storage
+     * screen reads and reported a payload defect that was not there.
+     *
+     * Sliced by the command name and the next registration rather than by line
+     * numbers, and both ends are checked, so a renamed or moved command fails
+     * here instead of quietly scanning nothing.
      */
-    private fun read(): Set<String> =
-        Regex("""\bm\.([A-Za-z_][A-Za-z0-9_]*)""")
-            .findAll(consumerSource().readText())
+    private fun read(): Set<String> {
+        val source = consumerSource().readText()
+        val registration = Regex("""registerCommand\(\s*'vscodroid\.manageDeviceFolders'""").find(source)
+            ?: error("no vscodroid.manageDeviceFolders registration in ${consumerSource().path}")
+        val nextCommand = source.indexOf("registerCommand(", registration.range.last + 1)
+        val body = source.substring(
+            registration.range.first,
+            if (nextCommand > 0) nextCommand else source.length,
+        )
+        val keys = Regex("""\bm\.([A-Za-z_][A-Za-z0-9_]*)""")
+            .findAll(body)
             .map { it.groupValues[1] }
             .toSet()
+        check(keys.isNotEmpty()) {
+            "no reads of the listed copy were found in the manageDeviceFolders command; " +
+                "the body was sliced from offset ${registration.range.first}"
+        }
+        return keys
+    }
 
     @Test
     fun `the screen finds every field it reads`() {

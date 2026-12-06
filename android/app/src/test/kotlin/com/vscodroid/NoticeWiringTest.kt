@@ -42,6 +42,18 @@ class NoticeWiringTest {
     }
 
     @Test
+    fun `updates retain the toast-only route without dialog policy`() {
+        val updates = SourceScan.withoutComments(SourceScan.read("src/main/kotlin/com/vscodroid/UpdatesActivity.kt"))
+        assertEquals(3, Regex("""AppNotices\.showToast\(""").findAll(updates).count())
+        assertFalse(updates.contains("AppNotices.showNotice("))
+        val helper = SourceScan.withoutComments(SourceScan.read("src/main/kotlin/com/vscodroid/util/AppNotices.kt"))
+        val body = SourceScan.body(helper, "fun showToast(context: Context")
+        assertTrue(body.contains("toast(context, message, duration)"))
+        assertFalse(body.contains("showNotice"))
+        assertTrue(helper.contains("fun showToast(context: Context, message: CharSequence, duration: Int = Toast.LENGTH_LONG)"))
+    }
+
+    @Test
     fun `all three activities route notices through AppNotices and tear down on destroy`() {
         val main = SourceScan.withoutComments(SourceScan.readAll(SourceScan.MAIN_ACTIVITY_FILES))
         val toolchain = SourceScan.withoutComments(SourceScan.read("src/main/kotlin/com/vscodroid/ToolchainActivity.kt"))
