@@ -15,7 +15,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
+import com.vscodroid.util.AppNotices
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
@@ -194,7 +194,7 @@ class UpdatesActivity : AppCompatActivity() {
         val need = r.apkSize - have
         val free = (getExternalFilesDir(null) ?: cacheDir).usableSpace
         if (r.apkSize > 0 && free < need + 50L * 1024 * 1024) {
-            Toast.makeText(this, "Not enough free storage: need ${sizeText(need)} more.", Toast.LENGTH_LONG).show()
+            AppNotices.showToast(this, "Not enough free storage: need ${sizeText(need)} more.")
             return
         }
         val cm = getSystemService(ConnectivityManager::class.java)
@@ -254,7 +254,7 @@ class UpdatesActivity : AppCompatActivity() {
 
     private fun install(file: File) {
         if (!packageManager.canRequestPackageInstalls()) {
-            Toast.makeText(this, "Allow VSCodroid Neo to install apps, then come back and tap Install again.", Toast.LENGTH_LONG).show()
+            AppNotices.showToast(this, "Allow VSCodroid Neo to install apps, then come back and tap Install again.")
             startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
             return
         }
@@ -265,7 +265,7 @@ class UpdatesActivity : AppCompatActivity() {
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             startActivity(intent)
         } catch (e: Exception) {
-            Toast.makeText(this, "Could not start the installer: ${e.message}", Toast.LENGTH_LONG).show()
+            AppNotices.showToast(this, "Could not start the installer: ${e.message}")
         }
     }
 }
