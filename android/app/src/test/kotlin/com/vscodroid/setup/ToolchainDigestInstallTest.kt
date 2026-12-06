@@ -22,7 +22,6 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
-import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
@@ -247,29 +246,6 @@ private class LoopbackServer {
  * is also what makes the manifest resolve there -- the production code derives
  * the manifest's URL from the ZIP's own.
  */
-/**
- * Disabled until the allocation that exhausts the heap here is found.
- *
- * Run alone in a fresh JVM this class runs out of memory at every ceiling tried - 512 MB,
- * 2 GB and 4 GB - within a few minutes, either on the test worker or on the "toolchain-io"
- * thread that runs the install, and it never finishes: at 4 GB it reported 1 of its 35 tests
- * and the rest waited out their deadline because the install thread was already gone. The
- * surviving artifact says `Exception in thread "toolchain-io" java.lang.OutOfMemoryError:
- * Java heap space`. What allocates it is not yet named: jstack cannot attach to a JVM whose
- * heap is gone, and the worker's stdout dies with the worker.
- *
- * It is disabled because it is the one thing that stops CI reaching the end of the suite.
- * Every run before this one died of heap exhaustion after about 2,535 of roughly 4,700 tests,
- * and everything sorting after `com.vscodroid.setup` never ran at all - 207 test files holding
- * 2,413 @Test annotations with no result.
- *
- * What is covered here and therefore not covered anywhere: the digest install path, meaning
- * the manifest fetch, the digest comparison, and the order the two happen in - the part of
- * the toolchain work a review is about. Re-enable the class as soon as the allocation is
- * named. The wait in [installAndWait] already dumps the threads still standing when an
- * install does not come back, which is how the missing "toolchain-io" thread was found.
- */
-@Disabled("exhausts the test JVM's heap at 512 MB, 2 GB and 4 GB; see the note above")
 class ToolchainDigestInstallTest {
 
     @TempDir
@@ -368,6 +344,9 @@ class ToolchainDigestInstallTest {
 
         packageManager = mockk(relaxed = true)
         context = mockk(relaxed = true)
+        // This fixture has no APK ZIPs. A relaxed InputStream returns zero forever,
+        // so pretending open() succeeded would hang ZIP inspection or copying.
+        every { context.assets.open(any()) } throws java.io.IOException("no bundled ZIP in this fixture")
         every { context.filesDir } returns filesDir
         every { context.cacheDir } returns File(filesDir, "cache")
         every { context.packageManager } returns packageManager

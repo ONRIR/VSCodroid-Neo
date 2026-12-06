@@ -65,6 +65,9 @@ class ToolchainInterruptedInstallTest {
         every { anyConstructed<StatFs>().availableBytes } returns 0L
 
         context = mockk(relaxed = true)
+        // This fixture has no APK ZIPs. A relaxed InputStream returns zero forever,
+        // so pretending open() succeeded would hang ZIP inspection or copying.
+        every { context.assets.open(any()) } throws java.io.IOException("no bundled ZIP in this fixture")
         every { context.filesDir } returns filesDir
         every { context.cacheDir } returns File(filesDir, "cache")
         every { context.packageName } returns "com.vscodroid"

@@ -131,6 +131,7 @@ class ToolchainLifecycleHardeningTest {
         installedBy("com.android.vending")
 
         assets = mockk(relaxed = true)
+        every { assets.open(any()) } throws java.io.IOException("no bundled ZIP in this fixture")
         every { assets.list("usr/lib") } returns arrayOf("libbase.so")
 
         val appInfo = mockk<ApplicationInfo>(relaxed = true)
