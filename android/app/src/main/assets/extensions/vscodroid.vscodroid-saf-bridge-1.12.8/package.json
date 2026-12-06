@@ -18,6 +18,10 @@
   "contributes": {
     "commands": [
       {
+        "command": "vscodroid.console.emit",
+        "title": "Console output (internal)"
+      },
+      {
         "command": "vscodroid.openFolderFromDevice",
         "title": "%command.openFolderFromDevice%"
       },
@@ -84,6 +88,10 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "vscodroid.console.emit",
+          "when": "false"
+        },
         {
           "command": "vscodroid.runFile",
           "when": "resourceLangId =~ /^(javascript|typescript|ruby|java|c|cpp|shellscript)$/ && resourceExtname =~ /^\\.(js|mjs|cjs|ts|mts|cts|rb|java|c|cc|cpp|cxx|c\\+\\+|sh|bash)$/ && resourceScheme =~ /^(file|vscode-remote)$/ && !isInDiffEditor && shellExecutionSupported"
