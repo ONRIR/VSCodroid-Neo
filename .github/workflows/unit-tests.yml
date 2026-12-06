@@ -104,4 +104,3 @@ jobs:
             android/app/build/test-results/testDebugUnitTest
           if-no-files-found: ignore
           retention-days: 7
-

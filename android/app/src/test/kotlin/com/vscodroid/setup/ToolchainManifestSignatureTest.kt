@@ -166,6 +166,9 @@ class ToolchainManifestSignatureTest {
 
         packageManager = mockk(relaxed = true)
         context = mockk(relaxed = true)
+        // The signature fixture serves HTTP, not an APK ZIP. A relaxed stream
+        // never reaches EOF and would keep the bundled-copy worker alive forever.
+        every { context.assets.open(any()) } throws java.io.IOException("no bundled ZIP in this fixture")
         every { context.filesDir } returns filesDir
         every { context.cacheDir } returns File(filesDir, "cache")
         every { context.packageManager } returns packageManager
